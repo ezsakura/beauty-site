@@ -19,6 +19,8 @@ const uploadDirectory = path.resolve(process.env.UPLOAD_DIR ?? './uploads')
 const jwtSecret = process.env.JWT_SECRET ?? ''
 const adminUsername = process.env.ADMIN_USERNAME ?? ''
 const adminPassword = process.env.ADMIN_PASSWORD ?? ''
+const adminDomain = process.env.ADMIN_DOMAIN
+const siteDomain = process.env.SITE_DOMAIN
 const leadStatuses = ['NEW', 'UNDER_REVIEW', 'IN_WORK', 'REJECTED', 'COMPLETED'] as const
 type LeadStatus = typeof leadStatuses[number]
 const leadTransitions: Record<LeadStatus, readonly LeadStatus[]> = {
@@ -33,7 +35,7 @@ const completedWorkSchema = z.object({
   description: z.string().trim().min(2).max(2000),
   location: z.string().trim().min(2).max(150),
   duration: z.string().trim().min(1).max(100),
-  imageUrl: z.string().trim().min(1).max(500),
+  imageUrl: z.string().trim().min(1).max(1000),
 }).strict()
 
 if (!jwtSecret || !adminUsername || !adminPassword) {
@@ -41,8 +43,20 @@ if (!jwtSecret || !adminUsername || !adminPassword) {
 }
 
 mkdirSync(uploadDirectory, { recursive: true })
-app.set('trust proxy', 1)
-app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }))
+// The API is reached only through our Docker network and one frontend proxy hop.
+// Never trust arbitrary X-Forwarded-For values supplied by the client.
+app.set('trust proxy', process.env.NODE_ENV === 'production' ? '172.16.0.0/12' : false)
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      'img-src': ["'self'", 'data:', 'https:'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
+    },
+  },
+}))
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 app.use('/uploads', express.static(uploadDirectory, { maxAge: '7d', immutable: true }))
@@ -57,6 +71,35 @@ function requireAdmin(request: AuthRequest, response: Response, next: NextFuncti
     next()
   } catch {
     response.status(401).json({ error: 'Требуется вход в панель' })
+  }
+}
+
+function requireSameOrigin(request: Request, response: Response, next: NextFunction) {
+  if (request.get('x-requested-with') !== 'XMLHttpRequest') return response.status(403).json({ error: 'Запрос не прошел проверку источника' })
+  const origin = request.get('origin')
+  const host = request.get('host')
+  if (origin) {
+    try {
+      const originUrl = new URL(origin)
+      const allowedHosts = new Set([host, adminDomain, siteDomain, ...(process.env.NODE_ENV === 'production' ? [] : ['localhost:3001', '127.0.0.1:3001'])].filter((value): value is string => Boolean(value)))
+      if (!['http:', 'https:'].includes(originUrl.protocol) || !allowedHosts.has(originUrl.host)) return response.status(403).json({ error: 'Запрос с другого сайта запрещен' })
+    } catch {
+      return response.status(403).json({ error: 'Некорректный источник запроса' })
+    }
+  } else if (request.get('sec-fetch-site') === 'cross-site' || request.get('sec-fetch-site') === 'same-site') {
+    return response.status(403).json({ error: 'Запрос с другого сайта запрещен' })
+  }
+  next()
+}
+
+function safeImageUrl(value: string) {
+  if (value === '') return true
+  if (value.startsWith('/uploads/') && !value.startsWith('//') && !/[\\\u0000-\u001f]/.test(value)) return true
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password
+  } catch {
+    return false
   }
 }
 
@@ -125,7 +168,7 @@ app.post('/api/leads', leadLimiter, async (request, response, next) => {
   } catch (error) { next(error) }
 })
 
-app.post('/api/admin/login', loginLimiter, (request, response) => {
+app.post('/api/admin/login', loginLimiter, requireSameOrigin, (request, response) => {
   const body = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) }).safeParse(request.body)
   if (!body.success || !constantTimeEqual(body.data.username, adminUsername) || !constantTimeEqual(body.data.password, adminPassword)) {
     return response.status(401).json({ error: 'Неверный логин или пароль' })
@@ -141,7 +184,7 @@ app.post('/api/admin/login', loginLimiter, (request, response) => {
   response.json({ username: adminUsername })
 })
 
-app.post('/api/admin/logout', requireAdmin, (_request, response) => {
+app.post('/api/admin/logout', requireAdmin, requireSameOrigin, (_request, response) => {
   response.clearCookie('admin_session', { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' })
   response.status(204).end()
 })
@@ -164,9 +207,12 @@ app.get('/api/admin/landing', requireAdmin, async (_request, response, next) => 
   } catch (error) { next(error) }
 })
 
-app.put('/api/admin/landing', requireAdmin, async (request, response, next) => {
+app.put('/api/admin/landing', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = landingPageSchema.safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте настройки и блоки лендинга' })
+  if ([...body.data.sections.map((item) => item.imageUrl), ...body.data.projectImages.map((item) => item.imageUrl), ...body.data.newsImages.map((item) => item.imageUrl)].some((url) => !safeImageUrl(url))) {
+    return response.status(400).json({ error: 'Изображения должны иметь HTTPS URL или путь /uploads/' })
+  }
   try {
     const page = await prisma.$transaction(async (transaction) => {
       for (const project of body.data.projectImages) {
@@ -229,26 +275,26 @@ app.get('/api/admin/work-types', requireAdmin, async (_request, response, next) 
   try { response.json(await prisma.workType.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] })) }
   catch (error) { next(error) }
 })
-app.post('/api/admin/work-types', requireAdmin, async (request, response, next) => {
+app.post('/api/admin/work-types', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = workTypeSchema.safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте название, единицу и цену типа работ' })
   try { response.status(201).json(await prisma.workType.create({ data: body.data })) }
   catch (error) { next(error) }
 })
-app.patch('/api/admin/work-types/:id', requireAdmin, async (request, response, next) => {
+app.patch('/api/admin/work-types/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = workTypeSchema.partial().safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте поля типа работ' })
   const id = String(request.params.id ?? '')
   try { response.json(await prisma.workType.update({ where: { id }, data: body.data })) }
   catch (error) { next(error) }
 })
-app.delete('/api/admin/work-types/:id', requireAdmin, async (request, response, next) => {
+app.delete('/api/admin/work-types/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const id = String(request.params.id ?? '')
   try { await prisma.workType.delete({ where: { id } }); response.status(204).end() }
   catch (error) { next(error) }
 })
 
-app.delete('/api/admin/leads/:id', requireAdmin, async (request, response, next) => {
+app.delete('/api/admin/leads/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const id = String(request.params.id ?? '')
   try {
     const result = await prisma.$transaction(async (transaction) => {
@@ -263,12 +309,13 @@ app.delete('/api/admin/leads/:id', requireAdmin, async (request, response, next)
   } catch (error) { next(error) }
 })
 
-app.patch('/api/admin/leads/:id/status', requireAdmin, async (request, response, next) => {
+app.patch('/api/admin/leads/:id/status', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = z.object({ status: z.enum(leadStatuses), completedWork: completedWorkSchema.optional() }).strict().safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Недопустимый статус' })
   if (body.data.status === 'COMPLETED' && !body.data.completedWork) {
     return response.status(400).json({ error: 'Для завершения добавьте фото, описание, место и срок работ' })
   }
+  if (body.data.completedWork && !safeImageUrl(body.data.completedWork.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   const id = String(request.params.id ?? '')
   try {
     const lead = await prisma.$transaction(async (transaction) => {
@@ -294,9 +341,10 @@ app.patch('/api/admin/leads/:id/status', requireAdmin, async (request, response,
   } catch (error) { next(error) }
 })
 
-app.patch('/api/admin/leads/:id/completed-work', requireAdmin, async (request, response, next) => {
+app.patch('/api/admin/leads/:id/completed-work', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = completedWorkSchema.safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте фото, описание, место и срок работ' })
+  if (!safeImageUrl(body.data.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   const id = String(request.params.id ?? '')
   try {
     const result = await prisma.$transaction(async (transaction) => {
@@ -319,12 +367,12 @@ app.patch('/api/admin/leads/:id/completed-work', requireAdmin, async (request, r
 const projectSchema = z.object({
   title: z.string().trim().min(2).max(150), category: z.string().trim().min(2).max(100),
   location: z.string().trim().min(2).max(150), area: z.number().int().positive().nullable().optional(),
-  imageUrl: z.string().trim().min(1).max(500), description: z.string().max(2000).optional(), duration: z.string().max(100).nullable().optional(), sortOrder: z.number().int().min(0).max(10000).optional(),
+  imageUrl: z.string().trim().min(1).max(1000), description: z.string().max(2000).optional(), duration: z.string().max(100).nullable().optional(), sortOrder: z.number().int().min(0).max(10000).optional(),
   isPublished: z.boolean().optional(),
 })
 const newsSchema = z.object({
   title: z.string().trim().min(2).max(150), summary: z.string().trim().min(2).max(500),
-  body: z.string().max(10000).optional(), imageUrl: z.string().max(500).nullable().optional(),
+  body: z.string().max(10000).optional(), imageUrl: z.string().max(1000).nullable().optional(),
   publishedAt: z.string().datetime().optional(), isPublished: z.boolean().optional(),
 })
 
@@ -332,20 +380,22 @@ app.get('/api/admin/projects', requireAdmin, async (_request, response, next) =>
   try { response.json(await prisma.project.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }] })) }
   catch (error) { next(error) }
 })
-app.post('/api/admin/projects', requireAdmin, async (request, response, next) => {
+app.post('/api/admin/projects', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = projectSchema.safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте поля проекта' })
+  if (!safeImageUrl(body.data.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   try { response.status(201).json(await prisma.project.create({ data: body.data })) }
   catch (error) { next(error) }
 })
-app.patch('/api/admin/projects/:id', requireAdmin, async (request, response, next) => {
+app.patch('/api/admin/projects/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = projectSchema.partial().safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте поля проекта' })
+  if (body.data.imageUrl !== undefined && !safeImageUrl(body.data.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   const id = String(request.params.id ?? '')
   try { response.json(await prisma.project.update({ where: { id }, data: body.data })) }
   catch (error) { next(error) }
 })
-app.delete('/api/admin/projects/:id', requireAdmin, async (request, response, next) => {
+app.delete('/api/admin/projects/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const id = String(request.params.id ?? '')
   try { await prisma.project.delete({ where: { id } }); response.status(204).end() }
   catch (error) { next(error) }
@@ -355,24 +405,26 @@ app.get('/api/admin/news', requireAdmin, async (_request, response, next) => {
   try { response.json(await prisma.newsPost.findMany({ orderBy: { publishedAt: 'desc' } })) }
   catch (error) { next(error) }
 })
-app.post('/api/admin/news', requireAdmin, async (request, response, next) => {
+app.post('/api/admin/news', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = newsSchema.safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте поля новости' })
+  if (body.data.imageUrl && !safeImageUrl(body.data.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   try {
     const { publishedAt, ...data } = body.data
     response.status(201).json(await prisma.newsPost.create({ data: { ...data, ...(publishedAt ? { publishedAt: new Date(publishedAt) } : {}) } }))
   } catch (error) { next(error) }
 })
-app.patch('/api/admin/news/:id', requireAdmin, async (request, response, next) => {
+app.patch('/api/admin/news/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const body = newsSchema.partial().safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте поля новости' })
+  if (body.data.imageUrl && !safeImageUrl(body.data.imageUrl)) return response.status(400).json({ error: 'Фото должно иметь HTTPS URL или путь /uploads/' })
   const id = String(request.params.id ?? '')
   try {
     const { publishedAt, ...data } = body.data
     response.json(await prisma.newsPost.update({ where: { id }, data: { ...data, ...(publishedAt ? { publishedAt: new Date(publishedAt) } : {}) } }))
   } catch (error) { next(error) }
 })
-app.delete('/api/admin/news/:id', requireAdmin, async (request, response, next) => {
+app.delete('/api/admin/news/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
   const id = String(request.params.id ?? '')
   try { await prisma.newsPost.delete({ where: { id } }); response.status(204).end() }
   catch (error) { next(error) }
@@ -383,7 +435,7 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024, files: 1 },
   fileFilter: (_request, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.mimetype)),
 })
-app.post('/api/admin/uploads', requireAdmin, upload.single('image'), async (request, response) => {
+app.post('/api/admin/uploads', requireAdmin, requireSameOrigin, upload.single('image'), async (request, response) => {
   if (!request.file) return response.status(400).json({ error: 'Выберите изображение JPG, PNG, WebP или AVIF до 8 МБ' })
   const detected = await fileTypeFromFile(request.file.path).catch(() => undefined)
   if (!detected || !['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(detected.mime)) {

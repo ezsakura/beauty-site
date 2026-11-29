@@ -34,7 +34,7 @@ function createSection(type: LandingBlockType): LandingSection {
 async function uploadImage(file: File) {
   const formData = new FormData()
   formData.append('image', file)
-  const response = await fetch('/api/admin/uploads', { method: 'POST', credentials: 'same-origin', body: formData })
+  const response = await fetch('/api/admin/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: formData })
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.error ?? 'Не удалось загрузить изображение')
   return result.url as string

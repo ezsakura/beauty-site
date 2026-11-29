@@ -19,7 +19,11 @@ type Summary = Record<Status, number> & { total: number }
 const statusNames: Record<Status, string> = { NEW: 'Новая', UNDER_REVIEW: 'На рассмотрении', IN_WORK: 'В работе', REJECTED: 'Отклонена', COMPLETED: 'Завершена' }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers: { ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init?.headers } })
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const headers = new Headers(init?.headers)
+  if (!(init?.body instanceof FormData) && init?.body !== undefined) headers.set('Content-Type', 'application/json')
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.set('X-Requested-With', 'XMLHttpRequest')
+  const response = await fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers })
   if (response.status === 204) return undefined as T
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(data.error ?? 'Не удалось выполнить запрос')
