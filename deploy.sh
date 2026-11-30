@@ -10,27 +10,9 @@ fail() {
   exit 1
 }
 
-ask() {
-  local variable_name="$1" prompt="$2" default_value="$3" value
-  read -r -p "$prompt [$default_value]: " value
-  printf -v "$variable_name" '%s' "${value:-$default_value}"
-}
-
-ask_secret() {
-  local variable_name="$1" prompt="$2" value
-  read -r -s -p "$prompt (Enter — сгенерировать): " value
-  printf '\n'
-  if [[ -z "$value" ]]; then
-    value="$(openssl rand -hex 16)"
-    printf 'Сгенерирован новый пароль администратора; сохраните его после завершения установки.\n'
-    GENERATED_ADMIN_PASSWORD="$value"
-  fi
-  [[ "$value" =~ ^[A-Za-z0-9_-]{12,128}$ ]] || fail 'Используйте в пароле не менее 12 символов: латинские буквы, цифры, _ или -.'
-  printf -v "$variable_name" '%s' "$value"
-}
-
 env_value() {
-  sed -n "s/^$1=//p" .env | head -n 1
+  local key="$1"
+  sed -n "s/^${key}=//p" .env | head -n 1
 }
 
 set_env_value() {
@@ -47,35 +29,51 @@ set_env_value() {
     END { if (!replaced) print key "=" value }
   ' .env > "$tmp_env"
   chmod 600 "$tmp_env"
-  mv "$tmp_env" .env
+  mv -f -- "$tmp_env" .env
 }
 
-remove_env_value() {
-  local key="$1"
-  sed -i "/^${key}=/d" .env
+ask_required() {
+  local variable_name="$1" prompt="$2" value
+  [[ -t 0 ]] || fail "Не задано обязательное значение $variable_name. Создайте .env с доменами сайта и админки либо запустите скрипт в интерактивном терминале."
+  read -r -p "$prompt: " value
+  [[ -n "$value" ]] || fail "Поле $variable_name не может быть пустым."
+  printf -v "$variable_name" '%s' "$value"
 }
 
-[[ -f docker-compose.yml && -f Caddyfile ]] || fail 'Запустите deploy.sh из клонированного каталога проекта.'
+valid_domain() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]
+}
+
+valid_port() {
+  [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+[[ -f docker-compose.yml && -f Caddyfile && -f backend/Dockerfile && -f frontend-client/Dockerfile && -f frontend-admin/Dockerfile ]] || fail 'Не найдена структура приложения. Запустите deploy.sh из корня клонированного проекта.'
+[[ ! -L .env ]] || fail '.env не должен быть символической ссылкой.'
+touch .env
+chmod 600 .env
 
 install_docker() {
-  [[ "$EUID" -eq 0 ]] || fail 'Для установки Docker запустите скрипт через sudo: sudo bash deploy.sh.'
-  command -v apt-get >/dev/null 2>&1 || fail 'Автоустановка поддерживается на Ubuntu/Debian с apt. Установите Docker Engine и Compose plugin вручную.'
+  [[ "$EUID" -eq 0 ]] || fail 'Для установки Docker запустите скрипт от root: sudo bash deploy.sh.'
+  command -v apt-get >/dev/null 2>&1 || fail 'Автоустановка Docker поддерживается на Ubuntu и Debian. Установите Docker Engine и Compose plugin вручную.'
   [[ -r /etc/os-release ]] || fail 'Не удалось определить Linux-дистрибутив.'
   . /etc/os-release
   case "${ID:-}" in
     ubuntu|debian) ;;
-    *) fail "Автоустановка Docker поддерживается на Ubuntu/Debian; обнаружен ${ID:-unknown}." ;;
+    *) fail "Автоустановка Docker поддерживается на Ubuntu и Debian; обнаружен ${ID:-unknown}." ;;
   esac
+  command -v systemctl >/dev/null 2>&1 || fail 'Для автоустановки Docker требуется systemd. Установите Docker вручную.'
+
   local repository_id="$ID" codename="${VERSION_CODENAME:-}" architecture
   [[ -n "$codename" ]] || fail 'В /etc/os-release отсутствует VERSION_CODENAME.'
   architecture="$(dpkg --print-architecture)"
 
-  printf 'Устанавливаю Docker Engine и Compose plugin из официального apt-репозитория Docker для %s.\n' "$ID"
+  printf 'Устанавливаю Docker Engine и Compose plugin из официального apt-репозитория Docker для %s.\n' "$repository_id"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y ca-certificates curl openssl
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/$repository_id/gpg" -o /etc/apt/keyrings/docker.asc
+  curl -fsSL "https://download.docker.com/linux/${repository_id}/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
     "$architecture" "$repository_id" "$codename" > /etc/apt/sources.list.d/docker.list
@@ -87,90 +85,82 @@ install_docker() {
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
   install_docker
 fi
-command -v openssl >/dev/null 2>&1 || fail 'Не найдена команда openssl; установите пакет openssl.'
+
 if ! docker info >/dev/null 2>&1; then
   if [[ "$EUID" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl enable --now docker
   fi
-  docker info >/dev/null 2>&1 || fail 'Docker Engine не запущен или у пользователя нет доступа. Запустите Docker либо выполните скрипт через sudo.'
+  docker info >/dev/null 2>&1 || fail 'Docker Engine не запущен или нет доступа к Docker socket. Запустите Docker и повторите deploy.sh от пользователя с доступом к Docker.'
 fi
+command -v openssl >/dev/null 2>&1 || fail 'Не найдена команда openssl. Установите пакет openssl и повторите запуск.'
 
-GENERATED_ADMIN_PASSWORD=''
-if [[ -f .env ]]; then
-  printf 'Найден существующий .env. Он не будет перезаписан.\n'
-  read -r -p 'Использовать его и перейти к проверке/запуску? [Y/n] ' reuse_env
-  [[ -z "$reuse_env" || "$reuse_env" =~ ^[YyДд]$ ]] || fail 'Сохраните существующий .env отдельно, затем повторите запуск.'
-  ask SITE_DOMAIN 'Production-домен сайта' "$(env_value SITE_DOMAIN || printf 'chuvashstroy.ru')"
-  ask ADMIN_DOMAIN 'Production-домен админки' "$(env_value ADMIN_DOMAIN || printf 'admin.%s' "$SITE_DOMAIN")"
-  [[ "$SITE_DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || fail 'Некорректный основной домен.'
-  [[ "$ADMIN_DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || fail 'Некорректный домен админки.'
-  [[ "$SITE_DOMAIN" != "$ADMIN_DOMAIN" ]] || fail 'Домен сайта и админки должны различаться.'
+SITE_DOMAIN="$(env_value SITE_DOMAIN)"
+ADMIN_DOMAIN="$(env_value ADMIN_DOMAIN)"
+if [[ -z "$SITE_DOMAIN" ]]; then
+  ask_required SITE_DOMAIN 'Production-домен сайта, например example.com'
   set_env_value SITE_DOMAIN "$SITE_DOMAIN"
+fi
+if [[ -z "$ADMIN_DOMAIN" ]]; then
+  if [[ -t 0 ]]; then
+    read -r -p "Production-домен панели [admin.${SITE_DOMAIN}]: " ADMIN_DOMAIN
+    ADMIN_DOMAIN="${ADMIN_DOMAIN:-admin.${SITE_DOMAIN}}"
+  else
+    ADMIN_DOMAIN="admin.${SITE_DOMAIN}"
+  fi
   set_env_value ADMIN_DOMAIN "$ADMIN_DOMAIN"
-  set_env_value COOKIE_SECURE true
-  remove_env_value TELEGRAM_BOT_TOKEN
-  remove_env_value TELEGRAM_CHAT_ID
-  remove_env_value TELEGRAM_ALLOWED_USER_IDS
-  remove_env_value COMPANY_NAME
-  remove_env_value COMPANY_TAGLINE
-  remove_env_value COMPANY_CITY
-  remove_env_value COMPANY_PHONE
-  remove_env_value COMPANY_YEARS
-  remove_env_value COMPANY_PROJECTS_COMPLETED
-else
-  SITE_DOMAIN=''
-  ADMIN_DOMAIN=''
-  ADMIN_USERNAME=''
-  ADMIN_PASSWORD=''
-  printf 'Настройка production-развертывания. Секреты не будут показаны повторно.\n'
-  ask SITE_DOMAIN 'Основной домен сайта' 'chuvashstroy.ru'
-  ask ADMIN_DOMAIN 'Домен админки' "admin.$SITE_DOMAIN"
-  [[ "$SITE_DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || fail 'Некорректный основной домен.'
-  [[ "$ADMIN_DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || fail 'Некорректный домен админки.'
-  [[ "$SITE_DOMAIN" != "$ADMIN_DOMAIN" ]] || fail 'Домен сайта и админки должны различаться.'
-
-  ask ADMIN_USERNAME 'Логин администратора' 'brigadir'
-  [[ "$ADMIN_USERNAME" =~ ^[A-Za-z0-9_-]{3,64}$ ]] || fail 'Логин должен содержать 3–64 символа: латиницу, цифры, _ или -.'
-  ask_secret ADMIN_PASSWORD 'Пароль администратора'
-
-  DB_PASSWORD="$(openssl rand -hex 32)"
-  JWT_SECRET="$(openssl rand -hex 32)"
-  tmp_env="$(mktemp .env.XXXXXX)"
-  trap 'rm -f "$tmp_env"' EXIT
-  cat > "$tmp_env" <<EOF
-POSTGRES_DB=buildcorp
-POSTGRES_USER=buildcorp
-DB_PASSWORD=$DB_PASSWORD
-JWT_SECRET=$JWT_SECRET
-ADMIN_USERNAME=$ADMIN_USERNAME
-ADMIN_PASSWORD=$ADMIN_PASSWORD
-COOKIE_SECURE=true
-CLIENT_PORT=3000
-ADMIN_PORT=3001
-SITE_DOMAIN=$SITE_DOMAIN
-ADMIN_DOMAIN=$ADMIN_DOMAIN
-EOF
-  chmod 600 "$tmp_env"
-  mv "$tmp_env" .env
-  trap - EXIT
 fi
+valid_domain "$SITE_DOMAIN" || fail 'Некорректный SITE_DOMAIN в .env.'
+valid_domain "$ADMIN_DOMAIN" || fail 'Некорректный ADMIN_DOMAIN в .env.'
+[[ "${SITE_DOMAIN,,}" != "${ADMIN_DOMAIN,,}" ]] || fail 'Домен сайта и панели должны различаться.'
 
+POSTGRES_DB="$(env_value POSTGRES_DB)"
+POSTGRES_USER="$(env_value POSTGRES_USER)"
+DB_PASSWORD="$(env_value DB_PASSWORD)"
+JWT_SECRET="$(env_value JWT_SECRET)"
+SETUP_TOKEN="$(env_value SETUP_TOKEN)"
+CLIENT_PORT="$(env_value CLIENT_PORT)"
+ADMIN_PORT="$(env_value ADMIN_PORT)"
+
+if [[ -z "$POSTGRES_DB" ]]; then POSTGRES_DB=buildcorp; set_env_value POSTGRES_DB "$POSTGRES_DB"; fi
+if [[ -z "$POSTGRES_USER" ]]; then POSTGRES_USER=buildcorp; set_env_value POSTGRES_USER "$POSTGRES_USER"; fi
+if [[ -z "$DB_PASSWORD" ]]; then DB_PASSWORD="$(openssl rand -hex 32)"; set_env_value DB_PASSWORD "$DB_PASSWORD"; fi
+if [[ -z "$JWT_SECRET" ]]; then JWT_SECRET="$(openssl rand -hex 32)"; set_env_value JWT_SECRET "$JWT_SECRET"; fi
+if [[ -z "$SETUP_TOKEN" ]]; then SETUP_TOKEN="$(openssl rand -hex 32)"; set_env_value SETUP_TOKEN "$SETUP_TOKEN"; fi
+if [[ -z "$CLIENT_PORT" ]]; then CLIENT_PORT=3000; set_env_value CLIENT_PORT "$CLIENT_PORT"; fi
+if [[ -z "$ADMIN_PORT" ]]; then ADMIN_PORT=3001; set_env_value ADMIN_PORT "$ADMIN_PORT"; fi
+
+[[ "$POSTGRES_DB" =~ ^[A-Za-z0-9_]+$ ]] || fail 'POSTGRES_DB может содержать только латинские буквы, цифры и нижнее подчеркивание.'
+[[ "$POSTGRES_USER" =~ ^[A-Za-z0-9_]+$ ]] || fail 'POSTGRES_USER может содержать только латинские буквы, цифры и нижнее подчеркивание.'
+[[ "$DB_PASSWORD" =~ ^[A-Za-z0-9_-]{32,}$ ]] || fail 'DB_PASSWORD должен быть уникальным URL-безопасным секретом длиной не менее 32 символов.'
+[[ "$JWT_SECRET" =~ ^[A-Za-z0-9_-]{32,}$ && "$JWT_SECRET" != local-dev-jwt-secret-change-before-deployment ]] || fail 'JWT_SECRET должен быть уникальным URL-безопасным секретом длиной не менее 32 символов.'
+[[ "$SETUP_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || fail 'SETUP_TOKEN должен быть случайным URL-безопасным секретом длиной не менее 32 символов.'
+valid_port "$CLIENT_PORT" || fail 'CLIENT_PORT должен быть числом от 1 до 65535.'
+valid_port "$ADMIN_PORT" || fail 'ADMIN_PORT должен быть числом от 1 до 65535.'
+[[ "$CLIENT_PORT" != "$ADMIN_PORT" ]] || fail 'CLIENT_PORT и ADMIN_PORT должны различаться.'
+[[ "$CLIENT_PORT" != 80 && "$CLIENT_PORT" != 443 && "$ADMIN_PORT" != 80 && "$ADMIN_PORT" != 443 ]] || fail 'CLIENT_PORT и ADMIN_PORT не должны занимать порты Caddy 80/443.'
+
+set_env_value NODE_ENV production
+set_env_value COOKIE_SECURE true
 chmod 600 .env
-for key in DB_PASSWORD JWT_SECRET ADMIN_USERNAME ADMIN_PASSWORD; do
-  value="$(env_value "$key")"
-  [[ -n "$value" && "$value" != replace_* ]] || fail "В .env не задано обязательное поле $key. Заполните его и повторите deploy."
-done
-[[ "$(env_value COOKIE_SECURE)" == true ]] || fail 'Для production требуется COOKIE_SECURE=true.'
-[[ -n "$(env_value SITE_DOMAIN)" && -n "$(env_value ADMIN_DOMAIN)" ]] || fail 'В .env не заданы SITE_DOMAIN и ADMIN_DOMAIN.'
 
-docker compose --profile production config --quiet || fail 'Проверка docker-compose завершилась ошибкой; проверьте .env.'
-docker compose --profile production up -d --build
+export NODE_ENV=production
+export COOKIE_SECURE=true
+docker compose --profile production config --quiet || fail 'Проверка Docker Compose завершилась ошибкой. Проверьте .env и docker-compose.yml.'
 
-printf '\nРазвертывание запущено.\n'
-printf 'Сайт:   https://%s\n' "$(sed -n 's/^SITE_DOMAIN=//p' .env | head -n 1)"
-printf 'Админка: https://%s\n' "$(sed -n 's/^ADMIN_DOMAIN=//p' .env | head -n 1)"
-printf 'Проверка сервисов: docker compose --profile production ps\n'
-if [[ -n "$GENERATED_ADMIN_PASSWORD" ]]; then
-  printf 'Сгенерированный пароль администратора: %s\n' "$GENERATED_ADMIN_PASSWORD"
-  printf 'Сохраните его в менеджере паролей.\n'
+printf 'Собираю приложения и запускаю production-сервисы. Миграции и seed выполняются сервисами Compose.\n'
+if ! docker compose --profile production up -d --build --wait --wait-timeout 180; then
+  docker compose --profile production logs --tail=100 >&2 || true
+  fail 'Сервисы не вышли в готовое состояние за 180 секунд. Проверьте логи выше и устраните ошибку перед повторным запуском.'
 fi
+
+printf '\nРазвертывание завершено.\n'
+printf 'Сайт:    https://%s\n' "$SITE_DOMAIN"
+printf 'Панель:  https://%s\n' "$ADMIN_DOMAIN"
+SETUP_REQUIRED="$(docker compose --profile production exec -T backend node -e 'fetch("http://127.0.0.1:3002/api/setup/status").then(response => response.json()).then(status => process.stdout.write(status.setupRequired ? "true" : "false"))')" || fail 'Не удалось проверить состояние первоначальной настройки.'
+if [[ "$SETUP_REQUIRED" == true ]]; then
+  printf 'Начальная настройка: https://%s/#setup=%s\n' "$SITE_DOMAIN" "$SETUP_TOKEN"
+else
+  printf 'Первоначальная настройка уже завершена.\n'
+fi
+printf '\nПроверить сервисы: docker compose --profile production ps\n'
+printf 'Посмотреть логи:  docker compose --profile production logs --tail=100\n'

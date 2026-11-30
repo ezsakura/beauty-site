@@ -17,28 +17,34 @@ enum LeadStatus {
 
 model Lead {
   id        String     @id @default(cuid())
+  templateId String    @default("construction")
   name      String
   phone     String
+  telegramUsername String?
   service   String
   quantity  Float?
   unit      String?
   estimate  Float?
   message   String     @default("")
+  appointmentSlot String?
   consentAt DateTime   @default(now())
   status    LeadStatus @default(NEW)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   completedProject Project?
 
-  @@index([status, createdAt])
+  @@index([templateId, status, createdAt])
+  @@index([templateId, appointmentSlot, status])
 }
 
 model Project {
   id          String   @id @default(cuid())
   title       String
+  templateId  String   @default("construction")
   category    String
   location    String
   area        Int?
+  price       Float?
   imageUrl    String
   description String   @default("")
   duration    String?
@@ -55,6 +61,7 @@ model Project {
 model NewsPost {
   id          String   @id @default(cuid())
   title       String
+  templateId  String   @default("construction")
   summary     String
   body        String   @default("")
   imageUrl    String?
@@ -73,6 +80,13 @@ model LandingPage {
   updatedAt DateTime @updatedAt
 }
 
+model AdminAccount {
+  id           String   @id @default("primary")
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
 model WorkType {
   id           String   @id @default(cuid())
   title        String
@@ -82,6 +96,19 @@ model WorkType {
   enabled      Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([enabled, sortOrder])
+}
+
+model ManicureService {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  price       Float    @default(0)
+  sortOrder   Int      @default(0)
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([enabled, sortOrder])
 }

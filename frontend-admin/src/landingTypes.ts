@@ -11,14 +11,16 @@ export type LandingSection = {
   imageUrl: string
   ctaLabel: string
   secondaryLabel: string
-  items: Array<{ title: string; text: string }>
+  items: Array<{ title: string; text: string; imageUrl?: string }>
 }
 
 export type LandingSettings = {
+  templateId: 'construction' | 'cafe' | 'atelier' | 'manicure'
   brandName: string
   tagline: string
   city: string
   phone: string
+  telegramUrl: string
   years: number
   projectsCompleted: number
   metaTitle: string

@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client'
-import { defaultLandingSections, getDefaultLandingSettings } from '../src/landing.js'
+import bcrypt from 'bcryptjs'
+import { getDefaultLandingSections, getDefaultLandingSettings } from '../src/landing.js'
 
 const prisma = new PrismaClient()
 
@@ -18,6 +19,13 @@ try {
       { id: 'foundation', title: 'Фундамент', unit: 'м³', pricePerUnit: 9968, sortOrder: 3 },
     ] })
   }
+  if (await prisma.manicureService.count() === 0) {
+    await prisma.manicureService.createMany({ data: [
+      { title: 'Маникюр без покрытия', description: 'Комбинированный маникюр и уход за ногтями.', price: 1800, sortOrder: 1 },
+      { title: 'Маникюр с покрытием', description: 'Маникюр, выравнивание и однотонное покрытие.', price: 2800, sortOrder: 2 },
+      { title: 'Снятие и новое покрытие', description: 'Бережное снятие, маникюр и новое покрытие.', price: 3200, sortOrder: 3 },
+    ] })
+  }
   if (await prisma.newsPost.count() === 0) {
     await prisma.newsPost.createMany({ data: [
       { title: 'Как мы готовим участок к зимнему сезону', summary: 'Разбираем этапы консервации стройки и защиты материалов.', isPublished: true },
@@ -29,9 +37,14 @@ try {
       data: {
         id: 'main',
         settings: getDefaultLandingSettings() as Prisma.InputJsonValue,
-        sections: defaultLandingSections as Prisma.InputJsonValue,
+        sections: getDefaultLandingSections() as Prisma.InputJsonValue,
       },
     })
+  }
+  const adminUsername = process.env.ADMIN_USERNAME ?? ''
+  const adminPassword = process.env.ADMIN_PASSWORD ?? ''
+  if (adminUsername && adminPassword && await prisma.adminAccount.count() === 0) {
+    await prisma.adminAccount.create({ data: { id: 'primary', username: adminUsername, passwordHash: await bcrypt.hash(adminPassword, 12) } })
   }
   console.log('Demo content is ready')
 } finally {
