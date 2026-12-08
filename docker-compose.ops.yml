@@ -1,0 +1,14 @@
+name: beauty-studio-ops
+
+services:
+  ops-monitor:
+    build: { context: ./ops-monitor }
+    restart: unless-stopped
+    environment:
+      OPS_USER: ${OPS_USER:?OPS_USER is required}
+      OPS_PASSWORD: ${OPS_PASSWORD:?Set a unique OPS_PASSWORD with at least 16 characters}
+      PORT: 8080
+    ports: ["127.0.0.1:${OPS_PORT:-8088}:8080"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host:ro

@@ -9,7 +9,6 @@ datasource db {
 
 enum LeadStatus {
   NEW
-  UNDER_REVIEW
   IN_WORK
   REJECTED
   COMPLETED
@@ -17,10 +16,13 @@ enum LeadStatus {
 
 model Lead {
   id        String     @id @default(cuid())
-  templateId String    @default("construction")
+  siteId    String     @default("localhost")
+  site      Site       @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  templateId String    @default("manicure")
   name      String
   phone     String
   telegramUsername String?
+  maxUsername String?
   service   String
   quantity  Float?
   unit      String?
@@ -32,15 +34,173 @@ model Lead {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   completedProject Project?
+  telegramReviewState TelegramReviewState?
+  clientId  String?
+  client    Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  bookingStatus BookingStatus @default(PENDING)
+  serviceIds String[]   @default([])
+  durationMinutes Int?
+  totalPrice Decimal?   @db.Decimal(10, 2)
+  reminder24Sent Boolean @default(false)
+  reminder2Sent Boolean @default(false)
+  promoFirstVisit Boolean @default(false)
+  discountPercent Int @default(0)
+  discountReason String?
+  reviewRequestedAt DateTime?
+  review Review?
 
   @@index([templateId, status, createdAt])
   @@index([templateId, appointmentSlot, status])
+  @@index([siteId, appointmentSlot, bookingStatus])
+  @@index([bookingStatus, appointmentSlot, reviewRequestedAt])
+  @@index([status, createdAt])
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model Site {
+  id String @id @default(cuid())
+  domain String @unique
+  templateName String @default("manicure")
+  isInitialized Boolean @default(false)
+  telegramBotToken String?
+  maxBotToken String?
+  maxBotUsername String?
+  maxAdminUserId String?
+  maxLinkToken String? @unique
+  maxLinkExpiresAt DateTime?
+  studioName String @default("")
+  addressInfo String @default("")
+  retentionDays Int @default(21)
+  slotStepMinutes Int @default(30)
+  themeConfig Json @default("{}")
+  nicheSettings Json @default("{}")
+  telegramAdminChatId String?
+  telegramLinkToken String? @unique
+  telegramLinkExpiresAt DateTime?
+  leads Lead[]
+  projects Project[]
+  newsPosts NewsPost[]
+  reviews Review[]
+  telegramReviewStates TelegramReviewState[]
+  workTypes WorkType[]
+  manicureServices ManicureService[]
+  services Service[]
+  clients Client[]
+  workingHours WorkingHour[]
+  blockedSlots BlockedSlot[]
+  landingPage LandingPage?
+  adminAccounts AdminAccount[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Service {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  title String
+  description String @default("")
+  price Decimal @db.Decimal(10, 2)
+  durationMinutes Int @default(60)
+  isAddon Boolean @default(false)
+  enabled Boolean @default(true)
+  sortOrder Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([siteId, enabled, sortOrder])
+}
+
+model Review {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  leadId String? @unique
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  name String
+  body String
+  service String?
+  visitAt DateTime?
+  rating Int @default(5)
+  isPublished Boolean @default(false)
+  status ReviewStatus @default(PENDING)
+  moderatedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([siteId, status, createdAt])
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model TelegramReviewState {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  telegramChatId String
+  leadId String @unique
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@unique([siteId, telegramChatId])
+}
+
+model Client {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name String
+  phone String?
+  identityKey String
+  telegramUsername String?
+  maxUsername String?
+  telegramChatId String?
+  notes String @default("")
+  totalSpent Decimal @default(0) @db.Decimal(12, 2)
+  lastVisitDate DateTime?
+  lastRetentionNotifiedAt DateTime?
+  leads Lead[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([siteId, identityKey])
+  @@index([siteId, phone])
+  @@index([siteId, lastVisitDate])
+}
+
+model WorkingHour {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  weekday Int
+  openTime String
+  closeTime String
+  enabled Boolean @default(true)
+  @@unique([siteId, weekday])
+}
+
+model BlockedSlot {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  startsAt DateTime
+  endsAt DateTime
+  reason String?
+  createdAt DateTime @default(now())
+  @@index([siteId, startsAt, endsAt])
 }
 
 model Project {
   id          String   @id @default(cuid())
+  siteId      String   @default("localhost")
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   title       String
-  templateId  String   @default("construction")
+  templateId  String   @default("manicure")
   category    String
   location    String
   area        Int?
@@ -60,8 +220,10 @@ model Project {
 
 model NewsPost {
   id          String   @id @default(cuid())
+  siteId      String   @default("localhost")
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   title       String
-  templateId  String   @default("construction")
+  templateId  String   @default("manicure")
   summary     String
   body        String   @default("")
   imageUrl    String?
@@ -74,21 +236,31 @@ model NewsPost {
 }
 
 model LandingPage {
-  id        String   @id @default("main")
+  id        String   @id
+  siteId    String   @unique @default("localhost")
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   settings  Json
   sections  Json
   updatedAt DateTime @updatedAt
 }
 
 model AdminAccount {
-  id           String   @id @default("primary")
-  username     String   @unique
-  passwordHash String
-  createdAt    DateTime @default(now())
+  id                      String   @id @default("primary")
+  siteId                  String   @default("localhost")
+  site                    Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  username                String
+  passwordHash            String
+  passwordResetTokenHash  String?  @unique
+  passwordResetExpiresAt  DateTime?
+  sessionVersion          Int      @default(0)
+  createdAt               DateTime @default(now())
+  @@unique([siteId, username])
 }
 
 model WorkType {
   id           String   @id @default(cuid())
+  siteId       String   @default("localhost")
+  site         Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   title        String
   unit         String
   pricePerUnit Float
@@ -102,6 +274,8 @@ model WorkType {
 
 model ManicureService {
   id          String   @id @default(cuid())
+  siteId      String   @default("localhost")
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
   title       String
   description String   @default("")
   price       Float    @default(0)

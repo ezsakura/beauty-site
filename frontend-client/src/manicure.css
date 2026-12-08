@@ -42,6 +42,17 @@
 .mn-button-pink:hover { background: #a95260; box-shadow: 0 14px 32px rgba(175, 96, 105, .25); }
 .mn-button-outline { color: var(--mn-plum); border-color: #d6b5b3; background: transparent; }
 .mn-button-outline:hover { color: white; border-color: var(--mn-plum); background: var(--mn-plum); }
+.telegram-modal-backdrop { z-index: 30; padding: clamp(16px, 4vw, 52px); background: rgba(37, 27, 31, .58); backdrop-filter: blur(8px); }
+.telegram-modal { width: min(760px, 100%); max-height: min(88svh, 720px); padding: clamp(28px, 6vw, 64px); border: 1px solid rgba(255, 255, 255, .72); border-radius: 5px; background: #fffaf7; box-shadow: 0 32px 100px rgba(39, 22, 29, .28); }
+.telegram-modal .news-modal-header { margin-bottom: clamp(24px, 4vw, 40px); color: #8a746e; font-size: 10px; letter-spacing: 1.5px; }
+.telegram-step { color: var(--mn-rose); font-variant-numeric: tabular-nums; }
+.telegram-modal h2 { margin: 0 0 18px; color: var(--mn-plum); font: 500 clamp(40px, 7vw, 72px)/.96 'Cormorant Garamond', Georgia, serif; letter-spacing: -1.1px; }
+.telegram-modal h2 em { color: var(--mn-rose); font-weight: 500; }
+.telegram-modal > p { max-width: 580px; margin: 0 0 30px; color: #69575e; font-size: clamp(15px, 1.8vw, 18px); line-height: 1.75; }
+.telegram-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.telegram-modal-actions .mn-button { min-height: 58px; padding-inline: 25px; font-size: 12px; }
+.telegram-modal-footnote { display: block; margin-top: 22px; color: #8e7b7a; font-size: 11px; line-height: 1.6; }
+.telegram-modal .mn-button:focus-visible { outline: 3px solid rgba(184, 112, 99, .38); outline-offset: 3px; }
 .mn-hero-link { display: inline-flex; align-items: center; gap: 8px; margin-left: 22px; color: #725d66; font-size: 12px; font-weight: 600; }
 .mn-hero-link svg { color: var(--mn-rose); transition: transform .2s ease; }
 .mn-hero-link:hover svg { transform: translateY(3px); }
@@ -121,13 +132,26 @@
 .mn-gallery-cta svg { color: var(--mn-rose); transition: transform .2s ease; }
 .mn-gallery-cta:hover svg { transform: translateX(4px); }
 .mn-marquee { min-height: 103px; position: relative; display: flex; align-items: center; overflow: hidden; color: #fff7f3; background: var(--mn-rose); }
-.mn-marquee-track { width: 100%; display: flex; align-items: center; overflow: hidden; white-space: nowrap; animation: mn-marquee 33s linear infinite; }
+.mn-marquee-link { width: 100%; min-height: 103px; display: flex; align-items: center; overflow: hidden; color: inherit; }
+.mn-marquee-track { width: max-content; display: flex; align-items: center; flex: 0 0 auto; white-space: nowrap; will-change: transform; animation: mn-marquee 33s linear infinite; }
+.mn-marquee-link:hover .mn-marquee-track, .mn-marquee-link:focus-visible .mn-marquee-track { animation-play-state: paused; }
 .mn-marquee-track.is-paused { animation-play-state: paused; }
+.mn-marquee-group { display: flex; align-items: center; flex: 0 0 auto; }
 .mn-marquee-copy { flex: 0 0 auto; display: flex; align-items: center; gap: 32px; padding: 0 28px; color: #fff7f3; font: 600 clamp(20px, 3vw, 34px)/1 'Cormorant Garamond', Georgia, serif; }
 .mn-marquee-copy b { color: #f6d8c7; font: 400 18px 'DM Sans', sans-serif; }
 .mn-marquee-pause { position: absolute; top: 8px; right: 15px; z-index: 2; padding: 5px 8px; border: 1px solid rgba(255,255,255,.55); border-radius: 2px; color: white; background: rgba(94, 49, 58, .22); font-size: 9px; }
 .mn-marquee-cta { position: absolute; right: max(6.25%, calc((100vw - 1240px) / 2)); z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 12px 15px; color: var(--mn-plum); background: #fff9f6; box-shadow: 0 7px 22px rgba(76, 37, 45, .12); font-size: 10px; font-weight: 700; transition: transform .2s ease; }
 .mn-marquee-cta:hover { transform: translateY(-2px); }
+.mn-approved-reviews { padding: 100px max(8%, calc((100vw - 1180px) / 2)); background: #fff9f6; }
+.mn-approved-reviews-head { margin: 0 0 38px; text-align: center; }
+.mn-approved-reviews-head h2 { margin: 14px 0 0; color: var(--mn-plum); font: 600 clamp(38px, 4.4vw, 62px)/1.02 'Cormorant Garamond', Georgia, serif; }
+.mn-approved-reviews-head h2 em { color: var(--mn-rose); font-weight: 500; }
+.mn-approved-reviews-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.mn-approved-review { min-width: 0; display: flex; flex-direction: column; padding: 24px; border-top: 1px solid #dcb6b4; background: #fff; }
+.mn-approved-review-rating { display: inline-flex; align-items: center; gap: 7px; color: #a56e76; font-size: 11px; font-weight: 700; }
+.mn-approved-review > p { flex: 1; margin: 18px 0 25px; color: #65525a; font: 500 18px/1.6 'Cormorant Garamond', Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mn-approved-review footer { display: grid; gap: 4px; color: #86757b; font-size: 10px; }
+.mn-approved-review footer strong { color: var(--mn-plum); font-size: 12px; }
 .mn-hygiene { display: grid; grid-template-columns: .85fr 1.15fr; align-items: center; gap: clamp(40px, 8vw, 120px); padding: 105px max(8%, calc((100vw - 1180px) / 2)); background: #fff9f6; }
 .mn-hygiene-head h2 { margin: 17px 0 18px; }
 .mn-hygiene-head > p { max-width: 410px; margin: 0; color: #796970; font-size: 14px; line-height: 1.8; }
@@ -160,6 +184,7 @@
 .mn-booking-form .mn-button { width: 100%; margin-top: 2px; }
 .mn-form-message { margin: 0; color: #f5dddd; font-size: 12px; line-height: 1.5; }
 .mn-form-message.error { color: #ffc6bd; }
+.mn-field-error { color: #ffc6bd; font-size: 11px; line-height: 1.45; }
 .mn-footer { padding: 66px max(6.25%, calc((100vw - 1240px) / 2)) 20px; background: #f5e6e2; }
 .mn-footer-top { display: flex; align-items: start; justify-content: space-between; gap: 45px; max-width: 1240px; margin: 0 auto 38px; }
 .mn-footer-top h2 { margin: 12px 0 5px; color: var(--mn-plum); font: 600 46px/1 'Cormorant Garamond', Georgia, serif; }
@@ -244,10 +269,13 @@
   .mn-gallery-4 { grid-column: span 2; grid-row: span 2; }
   .mn-gallery-tile > span { right: 9px; bottom: 9px; left: 10px; font-size: 9px; }
   .mn-marquee { min-height: 97px; }
+  .mn-marquee-link { min-height: 97px; }
   .mn-marquee-copy { gap: 18px; padding: 0 18px; font-size: 22px; }
   .mn-marquee-cta { right: 5%; bottom: 8px; padding: 7px 9px; font-size: 9px; }
   .mn-marquee-pause { top: 7px; right: 5%; }
   .mn-hygiene { grid-template-columns: 1fr; gap: 30px; padding: 70px 7%; }
+  .mn-approved-reviews { padding: 70px 7%; }
+  .mn-approved-reviews-grid { grid-template-columns: 1fr; gap: 12px; }
   .mn-contact { grid-template-columns: 1fr; gap: 35px; padding: 70px 7%; }
   .mn-booking-form { padding: 25px 21px; }
   .mn-footer { padding: 53px 6% 18px; }
@@ -273,3 +301,8 @@
 @media (prefers-reduced-motion: reduce) {
   .manicure-site *, .manicure-site *::before, .manicure-site *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.mn-telegram-input { display: flex; align-items: center; min-height: 43px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 3px; color: #493941; background: #fffaf7; }
+.mn-telegram-input > span { padding-left: 12px; color: #806d73; font-size: 12px; }
+.mn-booking-form .mn-telegram-input input { min-height: 41px; padding-left: 3px; border: 0; background: transparent; }
+.mn-booking-form .mn-telegram-input:focus-within { outline: 2px solid rgba(233, 183, 183, .55); outline-offset: 1px; }

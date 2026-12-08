@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Coffee, HardHat, Heart,
+  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Coffee, HardHat,
   Hammer, House, Menu, Ruler, ShieldCheck, Sparkles, X,
 } from 'lucide-react'
 import { calculateEstimate, type WorkType } from './calculator'
@@ -11,45 +11,14 @@ type Project = { id: string; title: string; category: string; location: string; 
 type NewsItem = { id: string; title: string; summary: string; body?: string; published_at: string; image_url?: string }
 type LandingSection = { id: string; type: 'hero' | 'services' | 'calculator' | 'projects' | 'news' | 'about' | 'contact' | 'custom'; enabled: boolean; eyebrow: string; title: string; subtitle: string; body: string; imageUrl: string; ctaLabel: string; secondaryLabel: string; items: Array<{ title: string; text: string; imageUrl?: string }> }
 type ContactForm = { name: string; phone: string; telegramUsername: string; service: string; message: string; consent: boolean; quantity?: number; complexity?: number }
-type Content = { brandName: string; tagline: string; templateId: 'construction' | 'cafe' | 'atelier' | 'manicure'; projects: Project[]; completedProjects: Project[]; news: NewsItem[]; workTypes: WorkType[]; manicureServices?: Array<{ id: string; title: string; description: string; price: number }>; years: number; projectsCompleted: number; city: string; phone: string; telegramUrl: string; metaTitle: string; metaDescription: string; accentColor: string; forestColor: string; sections: LandingSection[] }
+type Content = { brandName: string; tagline: string; templateId: 'construction' | 'cafe' | 'atelier' | 'manicure' | 'brows' | 'beauty-minimal'; projects: Project[]; completedProjects: Project[]; news: NewsItem[]; workTypes: WorkType[]; manicureServices?: Array<{ id: string; title: string; description: string; price: number }>; years: number; projectsCompleted: number; city: string; phone: string; telegramUrl: string; metaTitle: string; metaDescription: string; accentColor: string; forestColor: string; sections: LandingSection[] }
 
 const fallbackContent: Content = {
-  brandName: 'Чуваш Строй',
-  templateId: 'construction',
-  tagline: 'Строим с характером. Отвечаем за результат.',
-  years: 12,
-  projectsCompleted: 86,
-  city: 'Ногинск и Московская область',
-  phone: '+7 (906) 701-27-66',
-  telegramUrl: 'https://t.me/',
-  metaTitle: 'Чуваш Строй — строим надолго',
-  metaDescription: 'Строительная бригада полного цикла: фундамент, стены, кровля и реконструкция.',
-  accentColor: '#e85f31',
-  forestColor: '#263d36',
-  workTypes: [
-    { id: 'roof', title: 'Кровля', unit: 'м²', pricePerUnit: 7316 },
-    { id: 'walls', title: 'Стены и фасады', unit: 'м²', pricePerUnit: 4800 },
-    { id: 'foundation', title: 'Фундамент', unit: 'м³', pricePerUnit: 9968 },
-  ],
-  sections: [
-    { id: 'hero', type: 'hero', enabled: true, eyebrow: 'СТРОИТЕЛЬСТВО ЧАСТНЫХ ДОМОВ · НОГИНСК И ОБЛАСТЬ', title: 'Строим дома', subtitle: 'На совесть и надолго', body: 'От первого выезда на участок до приемки работ. Одна команда, понятный план и бригадир на связи на каждом этапе.', imageUrl: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=2200&q=90', ctaLabel: 'Обсудить строительство', secondaryLabel: 'Посмотреть объекты', items: [] },
-    { id: 'services', type: 'services', enabled: true, eyebrow: '01 / ПОЛНЫЙ ЦИКЛ', title: 'Каждый этап', subtitle: 'в одних руках', body: 'Подбираем решение под участок, проект и бюджет. За последовательность работ и качество отвечает одна команда.', imageUrl: '', ctaLabel: '', secondaryLabel: '', items: [{ title: 'Фундамент', text: 'Учитываем грунт и нагрузки, подбираем основание под ваш проект.' }, { title: 'Коробка и стены', text: 'Возводим стены, выполняем утепление и подготовку фасада.' }, { title: 'Кровля', text: 'Монтируем стропильную систему, покрытие и водоотвод.' }, { title: 'Реконструкция', text: 'Обследуем дом, определяем объем работ и согласуем порядок.' }] },
-    { id: 'calculator', type: 'calculator', enabled: true, eyebrow: '02 / ПРЕДВАРИТЕЛЬНЫЙ РАСЧЕТ', title: 'Сколько стоит', subtitle: 'ваш проект', body: 'Укажите тип работ и объем, чтобы получить ориентир. Точную смету подготовим после изучения проекта и участка.', imageUrl: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=85', ctaLabel: 'Обсудить расчет', secondaryLabel: '', items: [] },
-    { id: 'projects', type: 'projects', enabled: true, eyebrow: '03 / НАШ ОПЫТ В ДЕЛЕ', title: 'Реальные объекты', subtitle: 'и понятный результат', body: '', imageUrl: '', ctaLabel: 'Обсудить ваш объект', secondaryLabel: '', items: [] },
-    { id: 'news', type: 'news', enabled: true, eyebrow: '04 / ИЗ РАБОЧЕГО ДНЕВНИКА', title: 'Новости со стройки', subtitle: 'по делу', body: 'Показываем ход работ, делимся решениями и рассказываем о новых объектах.', imageUrl: '', ctaLabel: '', secondaryLabel: '', items: [] },
-    { id: 'about', type: 'about', enabled: true, eyebrow: '05 / ОТВЕЧАЕМ ЗА КАЖДЫЙ ЭТАП', title: 'Работаем открыто', subtitle: 'от замера до сдачи', body: 'Вы общаетесь напрямую с бригадиром. До начала работ согласуем этапы и смету, а по ходу строительства держим вас в курсе.', imageUrl: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1300&q=85', ctaLabel: 'Познакомиться с бригадой', secondaryLabel: '', items: [] },
-    { id: 'contact', type: 'contact', enabled: true, eyebrow: '06 / ОБСУДИМ ВАШУ ЗАДАЧУ', title: 'Есть проект?', subtitle: 'Давайте обсудим', body: 'Расскажите, что планируете. Бригадир уточнит детали и предложит удобное время для разговора или встречи на участке.', imageUrl: '', ctaLabel: 'Отправить заявку', secondaryLabel: '', items: [] },
-  ],
-  projects: [
-    { id: '1', title: 'Дом в Репино', category: 'Кровля и фасад', location: 'Курортный район', area: 214, image_url: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1000&q=85' },
-    { id: '2', title: 'Семейный дом', category: 'Фундамент и коробка', location: 'Всеволожский район', area: 186, image_url: 'https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?auto=format&fit=crop&w=1000&q=85' },
-    { id: '3', title: 'Реконструкция дачи', category: 'Кровля', location: 'Выборгский район', area: 132, image_url: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1000&q=85' },
-  ],
-  completedProjects: [],
-  news: [
-    { id: '1', title: 'Как мы готовим участок к зимнему сезону', summary: 'Разбираем этапы консервации стройки и защиты материалов.', published_at: '2026-10-12' },
-    { id: '2', title: 'Новый объект: кровля в Репино', summary: 'Завершили монтаж фальцевой кровли на доме у залива.', published_at: '2026-09-28' },
-  ],
+  brandName: 'Студия красоты', templateId: 'manicure', tagline: 'Уход и внимание к деталям',
+  years: 0, projectsCompleted: 0, city: 'Москва', phone: '+7 (900) 000-00-00', telegramUrl: 'https://t.me/',
+  metaTitle: 'Студия красоты в Москве', metaDescription: 'Услуги красоты и онлайн-запись в студию.',
+  accentColor: '#c66b72', forestColor: '#47333b', workTypes: [], projects: [], completedProjects: [], news: [],
+  manicureServices: [], sections: [],
 }
 
 const api = (path: string) => fetch(`/api${path}`, { cache: 'no-store' })
@@ -67,6 +36,16 @@ function App() {
   const newsCloseButton = useRef<HTMLButtonElement>(null)
   const [formState, setFormState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [form, setForm] = useState<ContactForm>({ name: '', phone: '+7 (', telegramUsername: '', service: 'roof', message: '', consent: false })
+
+  useEffect(() => {
+    void api('/config').then((response) => response.ok ? response.json() : null).then((config) => {
+      if (!config) return
+      document.documentElement.dataset.template = config.templateType
+      const theme = config.theme as { primaryColor?: string; font?: string }
+      if (theme.primaryColor) { document.documentElement.dataset.primaryColor = theme.primaryColor; document.documentElement.style.setProperty('--primary-color', theme.primaryColor) }
+      if (theme.font) document.documentElement.style.setProperty('--tenant-font', theme.font)
+    }).catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -106,40 +85,41 @@ function App() {
     return () => { cancelled = true }
   }, [])
 
-  async function completeInitialSetup(templateId: Content['templateId'], username: string, password: string) {
-    const setupToken = new URLSearchParams(window.location.hash.slice(1)).get('setup')
-    const response = await fetch('/api/setup', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(setupToken ? { 'X-Setup-Token': setupToken } : {}) },
-      body: JSON.stringify({ templateId, username, password }),
-    })
-    const result = await response.json().catch(() => ({})) as { error?: string }
-    if (!response.ok) throw new Error(result.error ?? 'Не удалось завершить настройку')
-    const contentResponse = await api('/public/content')
-    if (!contentResponse.ok) throw new Error('Настройка завершена, но не удалось загрузить сайт. Обновите страницу.')
-    const nextContent = { ...fallbackContent, ...await contentResponse.json() as Partial<Content> }
-    setContent(nextContent)
-    setActiveService(nextContent.workTypes[0]?.id ?? '')
-    setForm((current) => ({ ...current, service: nextContent.templateId === 'cafe' ? 'Столик или заказ' : nextContent.templateId === 'atelier' ? 'Дизайн интерьера' : nextContent.templateId === 'manicure' ? 'Маникюр' : nextContent.workTypes[0]?.id ?? '' }))
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`)
-    setSetupState('ready')
-    notify('Сайт настроен и готов к работе')
+  async function retrySiteLoad() {
+    setSetupState('checking')
+    try {
+      const response = await api('/public/content')
+      if (!response.ok) throw new Error('Не удалось загрузить содержимое сайта')
+      const data = await response.json() as Partial<Content> & { setupRequired?: boolean }
+      if (data.setupRequired) throw new Error('Сайт ещё настраивается. Повторите попытку через несколько секунд.')
+      const nextContent = { ...fallbackContent, ...data }
+      setContent(nextContent)
+      setActiveService(nextContent.workTypes[0]?.id ?? '')
+      setForm((current) => ({ ...current, service: nextContent.templateId === 'cafe' ? 'Столик или заказ' : nextContent.templateId === 'atelier' ? 'Дизайн интерьера' : nextContent.templateId === 'manicure' ? 'Маникюр' : nextContent.workTypes[0]?.id ?? '' }))
+      setLoadError('')
+      setSetupState('ready')
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Не удалось загрузить сайт')
+      setSetupState('error')
+    }
   }
 
   useEffect(() => {
-    document.title = content.metaTitle
+    const isUnconfigured = setupState === 'required'
+    document.title = isUnconfigured ? 'Сайт пока не настроен' : content.metaTitle
     let description = document.querySelector<HTMLMetaElement>('meta[name="description"]')
     if (!description) {
       description = document.createElement('meta')
       description.name = 'description'
       document.head.append(description)
     }
-    description.content = content.metaDescription
-    document.documentElement.style.setProperty('--orange', content.accentColor)
+    description.content = isUnconfigured
+      ? 'Владелец сайта завершает первоначальную настройку. Пожалуйста, зайдите позже.'
+      : content.metaDescription
+    document.documentElement.style.setProperty('--orange', document.documentElement.dataset.primaryColor ?? content.accentColor)
     document.documentElement.style.setProperty('--forest', content.forestColor)
     document.documentElement.dataset.template = content.templateId
-  }, [content.metaTitle, content.metaDescription, content.accentColor, content.forestColor, content.templateId])
+  }, [content.metaTitle, content.metaDescription, content.accentColor, content.forestColor, content.templateId, setupState])
 
   useEffect(() => {
     if (!selectedNews) return
@@ -330,9 +310,17 @@ function App() {
   const sectionTarget = (type: LandingSection['type']) => `#${content.sections.find((section) => section.type === type && section.enabled)?.id ?? 'contact'}`
 
   if (setupState === 'checking') return <><main className="setup-screen" aria-label="Загрузка сайта"><div className="setup-loader" role="status" aria-label="Загрузка"><span className="setup-loader-orbit setup-orbit-one" /><span className="setup-loader-orbit setup-orbit-two" /><span className="setup-loader-core" /><span className="setup-loader-label">Подготавливаем сайт</span></div></main><NotificationViewport /></>
-  if (setupState === 'required') return <><InitialSetup onComplete={completeInitialSetup} /><NotificationViewport /></>
-  if (setupState === 'error') return <><main className="setup-screen"><div className="setup-card" role="alert"><h1>Не удалось загрузить сайт</h1><p className="setup-intro">{loadError}. Обновите страницу или попробуйте позже.</p><button className="setup-submit" onClick={() => window.location.reload()}>Повторить загрузку <ArrowRight size={18} /></button></div></main><NotificationViewport /></>
-  if (content.templateId === 'manicure') return <><ManicureLanding content={content} /><NotificationViewport /></>
+  if (setupState === 'required') return <main className="unconfigured-screen">
+    <div className="unconfigured-panel" role="status">
+      <span className="unconfigured-mark" aria-hidden="true"><i /><i /><i /></span>
+      <span className="unconfigured-label">Сайт в процессе подготовки</span>
+      <h1>Сайт пока не настроен</h1>
+      <p>Владелец завершает первоначальную настройку. Пожалуйста, зайдите позже.</p>
+      <span className="unconfigured-rule" aria-hidden="true" />
+    </div>
+  </main>
+  if (setupState === 'error') return <><main className="setup-screen"><div className="setup-card setup-error-card" role="alert"><span className="setup-kicker">САЙТ ВРЕМЕННО НЕДОСТУПЕН</span><h1>Не удалось загрузить сайт</h1><p className="setup-intro">{loadError}. Повторите попытку загрузки.</p><button className="setup-submit" onClick={() => void retrySiteLoad()}>Повторить загрузку <ArrowRight size={18} /></button></div></main><NotificationViewport /></>
+  if (content.templateId === 'manicure' || content.templateId === 'brows') return <><ManicureLanding content={content} /><NotificationViewport /></>
 
   return (
     <>
@@ -362,7 +350,7 @@ function App() {
       <NotificationViewport />
       {selectedNews && <div className="news-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedNews(null) }}>
         <article className="news-modal" role="dialog" aria-modal="true" aria-labelledby="news-modal-title" aria-describedby="news-modal-summary">
-          <header className="news-modal-header"><span>НОВОСТИ БРИГАДЫ</span><button ref={newsCloseButton} type="button" className="news-modal-close" aria-label="Закрыть новость" onClick={() => setSelectedNews(null)}><X size={20} /></button></header>
+          <header className="news-modal-header"><span>НОВОСТИ СТУДИИ</span><button ref={newsCloseButton} type="button" className="news-modal-close" aria-label="Закрыть новость" onClick={() => setSelectedNews(null)}><X size={20} /></button></header>
           {selectedNews.image_url && <div className="news-modal-image" role="img" aria-label={selectedNews.title} style={{ backgroundImage: `url("${selectedNews.image_url}")` }} />}
           <time>{new Date(selectedNews.published_at).toLocaleDateString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric' })}</time>
           <h2 id="news-modal-title">{selectedNews.title}</h2>
@@ -372,37 +360,6 @@ function App() {
       </div>}
     </>
   )
-}
-
-function InitialSetup({ onComplete }: { onComplete: (templateId: Content['templateId'], username: string, password: string) => Promise<void> }) {
-  const [templateId, setTemplateId] = useState<Content['templateId']>('construction')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-  const templates: Array<{ id: Content['templateId']; name: string; description: string }> = [
-    { id: 'construction', name: 'Строительная бригада', description: 'Услуги, калькулятор и примеры работ' },
-    { id: 'cafe', name: 'Кофейня «Тёплый круг»', description: 'Меню, атмосфера и адрес кофейни' },
-    { id: 'atelier', name: 'Бюро «Линия света»', description: 'Лендинг интерьерной студии' },
-    { id: 'manicure', name: 'Мастер маникюра · Анна Белова', description: 'Тёплый редакционный сайт мастера' },
-  ]
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSaving(true)
-    try { await onComplete(templateId, username, password) }
-    catch (reason) { notify(reason instanceof Error ? reason.message : 'Не удалось завершить настройку', 'error') }
-    finally { setSaving(false) }
-  }
-
-  return <main className="setup-screen"><form className="setup-card" onSubmit={submit}>
-    <span className="setup-kicker">ПЕРВЫЙ ЗАПУСК · ШАГ 1 ИЗ 1</span>
-    <h1>Настройте свой сайт</h1>
-    <p className="setup-intro">Выберите основу сайта и создайте учетную запись для входа в панель администратора.</p>
-    <fieldset className="setup-templates"><legend>Шаблон сайта</legend>{templates.map((template) => { const Icon = template.id === 'cafe' ? Coffee : template.id === 'atelier' ? Sparkles : template.id === 'manicure' ? Heart : HardHat; return <button type="button" key={template.id} className={`setup-template ${templateId === template.id ? 'is-selected' : ''}`} aria-pressed={templateId === template.id} onClick={() => setTemplateId(template.id)}><span className={`setup-template-swatch ${template.id}`}><Icon size={24} /></span><span><strong>{template.name}</strong><small>{template.description}</small></span><i>{templateId === template.id ? 'Выбран' : 'Выбрать'}</i></button> })}</fieldset>
-    <div className="setup-account"><label>Логин администратора<input autoComplete="username" minLength={3} maxLength={64} pattern="[A-Za-z0-9_-]+" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Например, admin" /></label><label>Пароль администратора<input autoComplete="new-password" type="password" minLength={12} maxLength={128} pattern="[A-Za-z0-9_-]+" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Не менее 12 символов" /><small>Латиница, цифры, дефис и нижнее подчеркивание.</small></label></div>
-    
-    <button className="setup-submit" disabled={saving}>{saving ? 'Настраиваем сайт…' : 'Создать сайт и открыть главную'} <ArrowRight size={18} /></button>
-    <span className="setup-footnote"><ShieldCheck size={15} /> Логин и пароль сохраняются в базе проекта.</span>
-  </form></main>
 }
 
 export default App

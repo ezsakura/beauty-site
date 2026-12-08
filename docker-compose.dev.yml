@@ -1,0 +1,77 @@
+name: beauty-studio-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-beauty}
+      POSTGRES_USER: ${POSTGRES_USER:-beauty}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-beauty-local-password}
+    volumes: [postgres-dev-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  migrate:
+    build: { context: ./backend, target: build }
+    command: ["npm", "run", "db:deploy"]
+    environment: &backend-env
+      NODE_ENV: development
+      PORT: 3002
+      DATABASE_URL: postgresql://${POSTGRES_USER:-beauty}:${DB_PASSWORD:-beauty-local-password}@postgres:5432/${POSTGRES_DB:-beauty}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-before-deployment}
+      SITE_DOMAIN: localhost
+      ADMIN_DOMAIN: localhost
+      SITE_TEMPLATE: ${SITE_TEMPLATE:-manicure}
+      COOKIE_SECURE: "false"
+      SETUP_TOKEN: ""
+      UPLOAD_DIR: /app/uploads
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      BOT_USERNAME: ${BOT_USERNAME:-}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_BOT_USERNAME: ${MAX_BOT_USERNAME:-}
+      MAX_WEBHOOK_URL: ${MAX_WEBHOOK_URL:-}
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+  seed:
+    build: { context: ./backend }
+    command: ["npm", "run", "db:seed"]
+    environment: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  backend:
+    build: { context: ./backend }
+    restart: unless-stopped
+    environment: *backend-env
+    volumes: [beauty-dev-uploads:/app/uploads]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+  client:
+    build: { context: ./frontend-client }
+    ports: ["127.0.0.1:${CLIENT_PORT:-3000}:80"]
+    depends_on: { backend: { condition: service_healthy } }
+  admin:
+    build: { context: ./frontend-admin }
+    ports: ["127.0.0.1:${ADMIN_PORT:-3001}:80"]
+    depends_on: { backend: { condition: service_healthy } }
+  ops-monitor:
+    build: { context: ./ops-monitor }
+    environment:
+      OPS_USER: ${OPS_USER:?OPS_USER is required}
+      OPS_PASSWORD: ${OPS_PASSWORD:?Set an OPS_PASSWORD with at least 16 characters}
+      PORT: 8080
+    ports: ["127.0.0.1:${OPS_PORT:-8088}:8080"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /:/host:ro
+    restart: unless-stopped
+volumes:
+  postgres-dev-data:
+  beauty-dev-uploads:

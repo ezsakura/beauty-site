@@ -15,7 +15,7 @@ export type LandingSection = {
 }
 
 export type LandingSettings = {
-  templateId: 'construction' | 'cafe' | 'atelier' | 'manicure'
+  templateId: 'construction' | 'cafe' | 'atelier' | 'manicure' | 'brows'
   brandName: string
   tagline: string
   city: string

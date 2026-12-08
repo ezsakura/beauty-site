@@ -1,3 +1,5 @@
+name: beauty-studio
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -25,12 +27,18 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-before-deployment}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      SITE_TEMPLATE: ${SITE_TEMPLATE:-construction}
-      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-}
-      SITE_DOMAIN: ${SITE_DOMAIN:-}
+      SITE_TEMPLATE: ${SITE_TEMPLATE:-manicure}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.localhost}
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
       SETUP_TOKEN: ${SETUP_TOKEN:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       UPLOAD_DIR: /app/uploads
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      BOT_USERNAME: ${BOT_USERNAME:-}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_BOT_USERNAME: ${MAX_BOT_USERNAME:-}
+      MAX_WEBHOOK_URL: ${MAX_WEBHOOK_URL:-}
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
     volumes:
       - uploaded-media:/app/uploads
     depends_on:
@@ -111,14 +119,21 @@ services:
       - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deployments:/etc/caddy/sites:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
       - client
       - admin
+    networks:
+      - beauty-edge
 
 volumes:
   postgres-data:
   uploaded-media:
   caddy-data:
   caddy-config:
+
+networks:
+  beauty-edge:
+    external: true

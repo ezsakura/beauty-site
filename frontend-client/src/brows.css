@@ -1,0 +1,29 @@
+.brows-site {
+  --paper: #f7f7f1;
+  --ink: #34382f;
+  --muted: #77796e;
+  --line: #e2e4d9;
+  --mn-blush: #e7e9dc;
+  --mn-shell: #eef0e6;
+  --mn-rose: #71816b;
+  --mn-plum: #333b32;
+  --mn-gold: #b18d5b;
+  font-family: 'DM Sans', sans-serif;
+}
+.brows-site .manicure-header { background: rgba(247, 247, 241, .96); border-color: #e2e4d9; }
+.brows-site .mn-hero-photo { border-radius: 48% 48% 8px 8px; }
+.brows-site .mn-hero-photo img { filter: saturate(.78); }
+.brows-site .mn-photo-note { background: #333b32; }
+.brows-site .mn-gallery-tile { border-radius: 46% 46% 6px 6px; }
+.brows-site .mn-button-pink { background: #71816b; }
+.brows-site .mn-hygiene { background: #333b32; }
+.brows-site .mn-contact { background: #e7e9dc; }
+.brows-site .mn-contact::before { background: #b18d5b; }
+.brows-site .mn-gallery-tile img { object-fit: cover; }
+.brows-site .mn-footer { background: #2f3b31; color: #f7f7f1; }
+.brows-site .mn-footer .mn-kicker, .brows-site .mn-footer-contact svg { color: #d0b17b; }
+.brows-site .mn-footer-top h2 { color: #f7f7f1; }
+.brows-site .mn-footer-top > div:first-child p { color: #d9dfd4; font-size: 14px; }
+.brows-site .mn-footer-contact a, .brows-site .mn-footer-contact span { color: #f2f3ed; font-size: 13px; }
+.brows-site .mn-footer-bottom { border-color: rgba(242, 243, 237, .26); color: #d9dfd4; font-size: 11px; }
+.brows-site .mn-footer a:focus-visible { outline: 2px solid #d0b17b; outline-offset: 4px; }

@@ -1,4 +1,23 @@
-{$SITE_DOMAIN} {
+{
+	on_demand_tls {
+		ask http://backend:3002/api/tls/authorize
+	}
+}
+
+import /etc/caddy/sites/*.caddy
+
+https://admin.* {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy admin:80
+}
+
+https:// {
+	tls {
+		on_demand
+	}
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy client:80

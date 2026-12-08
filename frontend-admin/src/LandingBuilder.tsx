@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, Coffee, Eye, EyeOff, FileImage, HardHat, Heart, LoaderCircle, Plus, Save, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, Eye, EyeOff, FileImage, LoaderCircle, Plus, Save, Trash2 } from 'lucide-react'
 import type { LandingBlockType, LandingMedia, LandingPageDraft, LandingSection } from './landingTypes'
-import { applyLandingTemplate, landingTemplates } from './landingTemplates'
 import { notify } from './notifications'
 
 const blockNames: Record<LandingBlockType, string> = {
@@ -20,26 +19,25 @@ const manicureBlockNames: Record<string, string> = {
   'manicure-gallery': 'Коллаж работ', 'manicure-offer': 'Бегущая строка со скидкой',
   'manicure-hygiene': 'Гигиена и стерильность', contact: 'Контакты и форма записи',
 }
-
 const blockTypes = Object.keys(blockNames) as LandingBlockType[]
 
-function availableBlocks(templateId: LandingPageDraft['settings']['templateId']): LandingBlockType[] {
-  return templateId === 'construction' ? blockTypes : blockTypes.filter((type) => type !== 'calculator')
+function availableBlocks(): LandingBlockType[] {
+  return blockTypes.filter((type) => type !== 'calculator')
 }
 
 function createSection(type: LandingBlockType, templateId: LandingPageDraft['settings']['templateId']): LandingSection {
   const defaultTitle = type === 'custom' ? 'Новый раздел' : blockNames[type]
-  const templateTitles: Record<Exclude<LandingPageDraft['settings']['templateId'], 'construction'>, Partial<Record<LandingBlockType, string>>> = {
-    cafe: { hero: 'Добро пожаловать', services: 'Меню', projects: 'Наша кофейня', news: 'Новости кофейни', about: 'О кофейне', contact: 'Ждём вас в гости' },
-    atelier: { hero: 'Наш подход', services: 'Услуги бюро', projects: 'Проекты', news: 'Новости бюро', about: 'О бюро', contact: 'Обсудим интерьер' },
+  const selectedTemplateId = templateId === 'brows' ? 'brows' : 'manicure'
+  const templateTitles: Record<'manicure' | 'brows', Partial<Record<LandingBlockType, string>>> = {
     manicure: { hero: 'Запись на маникюр', services: 'Услуги и цены', projects: 'Мои работы', news: 'Новости студии', about: 'О мастере', contact: 'Запись' },
+    brows: { hero: 'Ресницы и брови', services: 'Услуги и цены', projects: 'До и после', news: 'Новости студии', about: 'О мастере', contact: 'Запись' },
   }
   return {
     id: `${type}-${crypto.randomUUID().slice(0, 8)}`,
     type,
     enabled: true,
     eyebrow: '',
-    title: templateId === 'construction' ? defaultTitle : templateTitles[templateId][type] ?? defaultTitle,
+    title: templateTitles[selectedTemplateId][type] ?? defaultTitle,
     subtitle: '',
     body: '',
     imageUrl: '',
@@ -66,7 +64,7 @@ export default function LandingBuilder({ initial, onSaved }: { initial: LandingP
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const setError = (message: string) => { if (message) notify(message, 'error') }
   const [dirty, setDirty] = useState(false)
-  const allowedBlocks = availableBlocks(draft.settings.templateId)
+  const allowedBlocks = availableBlocks()
 
   useEffect(() => {
     setDraft(initial)
@@ -75,13 +73,6 @@ export default function LandingBuilder({ initial, onSaved }: { initial: LandingP
 
   function updateSettings(key: keyof LandingPageDraft['settings'], value: string) {
     setDraft((current) => ({ ...current, settings: { ...current.settings, [key]: key === 'years' || key === 'projectsCompleted' ? Number(value) : value } }))
-    setDirty(true)
-  }
-
-  function selectTemplate(templateId: LandingPageDraft['settings']['templateId']) {
-    if (templateId === draft.settings.templateId) return
-    setDraft((current) => applyLandingTemplate(current, templateId))
-    setNewType('custom')
     setDirty(true)
   }
 
@@ -167,21 +158,15 @@ export default function LandingBuilder({ initial, onSaved }: { initial: LandingP
 
   return <div className="landing-builder">
     <section className="builder-settings">
-      <div className="builder-section-heading"><div><span className="page-kicker">ГОТОВЫЕ ДИЗАЙНЫ</span><h2>Шаблон сайта</h2></div></div>
-      <div className="template-choice-grid">{landingTemplates.map((template) => <button type="button" key={template.id} className={`template-choice ${draft.settings.templateId === template.id ? 'is-selected' : ''}`} onClick={() => selectTemplate(template.id)} aria-pressed={draft.settings.templateId === template.id}><span className={`template-swatch template-${template.id}`}><TemplatePreviewIcon templateId={template.id} /></span><strong>{template.name}</strong><small>{template.description}</small>{draft.settings.templateId === template.id && <span className="template-active">Выбран</span>}</button>)}</div>
-      <p className="template-note">При выборе подставятся демонстрационные тексты и цвета. Ваш выбор появится на сайте после сохранения.</p>
-    </section>
-    <section className="builder-settings">
       <div className="builder-section-heading"><div><span className="page-kicker">ОБЩИЕ ПАРАМЕТРЫ</span><h2>О компании</h2></div><Eye size={18} /></div>
       <div className="builder-settings-grid">
-        <label>{draft.settings.templateId === 'manicure' ? 'Имя специалиста' : 'Название компании'}<input value={draft.settings.brandName} maxLength={80} onChange={(event) => updateSettings('brandName', event.target.value)} /></label>
+        <label>{draft.settings.templateId === 'manicure' ? 'Имя специалиста' : 'Название компании'}<input id="onboarding-brand-name" value={draft.settings.brandName} maxLength={80} onChange={(event) => updateSettings('brandName', event.target.value)} /></label>
         <label>{draft.settings.templateId === 'manicure' ? 'Профессия и специализация' : 'Подпись бренда'}<input value={draft.settings.tagline} maxLength={120} onChange={(event) => updateSettings('tagline', event.target.value)} /></label>
         <label>{draft.settings.templateId === 'manicure' ? 'Адрес студии' : 'Город и регион'}<input value={draft.settings.city} maxLength={150} onChange={(event) => updateSettings('city', event.target.value)} /></label>
         <label>Телефон<input type="tel" value={draft.settings.phone} maxLength={32} onChange={(event) => updateSettings('phone', event.target.value)} /></label>
-        {draft.settings.templateId === 'manicure' && <label>Ссылка на Telegram<input type="url" value={draft.settings.telegramUrl} maxLength={200} onChange={(event) => updateSettings('telegramUrl', event.target.value)} placeholder="https://t.me/ваш_аккаунт" /></label>}
-        {(draft.settings.templateId === 'construction' || draft.settings.templateId === 'manicure') && <>
+        <label>Ссылка на Telegram<input type="url" value={draft.settings.telegramUrl} maxLength={200} onChange={(event) => updateSettings('telegramUrl', event.target.value)} placeholder="https://t.me/ваш_аккаунт" /></label>
+        {draft.settings.templateId === 'manicure' && <>
           <label>{draft.settings.templateId === 'manicure' ? 'Лет в профессии' : 'Лет опыта'}<input type="number" min="0" max="100" value={draft.settings.years} onChange={(event) => updateSettings('years', event.target.value)} /></label>
-          {draft.settings.templateId === 'construction' && <label>Сдано объектов<input type="number" min="0" max="100000" value={draft.settings.projectsCompleted} onChange={(event) => updateSettings('projectsCompleted', event.target.value)} /></label>}
         </>}
         <label>SEO-заголовок<input value={draft.settings.metaTitle} maxLength={120} onChange={(event) => updateSettings('metaTitle', event.target.value)} /></label>
         <label>SEO-описание<input value={draft.settings.metaDescription} maxLength={320} onChange={(event) => updateSettings('metaDescription', event.target.value)} /></label>
@@ -248,11 +233,4 @@ function MediaEditor({ title, items, uploadingId, uploadKey, onChange, onUpload 
     const key = `${uploadKey}-${item.id}`
     return <div className="builder-media-row" key={item.id}><span>{item.title}</span><input aria-label={`Фото: ${item.title}`} value={item.imageUrl} placeholder="URL изображения" maxLength={1000} onChange={(event) => onChange(item.id, event.target.value)} /><label className="builder-upload" title={`Загрузить фото: ${item.title}`}>{uploadingId === key ? <LoaderCircle className="spin" size={17} /> : <FileImage size={17} />}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => onUpload(item.id, event.target.files?.[0])} /></label>{item.imageUrl && <img src={item.imageUrl} alt={`Предпросмотр: ${item.title}`} />}</div>
   })}</div>
-}
-
-function TemplatePreviewIcon({ templateId }: { templateId: LandingPageDraft['settings']['templateId'] }) {
-  if (templateId === 'cafe') return <Coffee size={27} />
-  if (templateId === 'atelier') return <Sparkles size={27} />
-  if (templateId === 'manicure') return <Heart size={27} />
-  return <HardHat size={27} />
 }
