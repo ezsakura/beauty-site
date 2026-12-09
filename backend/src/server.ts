@@ -412,6 +412,66 @@ app.get('/api/admin/clients', requireAdmin, async (request, response, next) => {
   } catch (error) { next(error) }
 })
 
+app.post('/api/admin/clients', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  const body = z.object({
+    name: z.string().trim().min(2).max(100),
+    phone: z.string().trim().min(7).max(32),
+    telegramUsername: z.string().trim().max(512).optional().default(''),
+    maxUsername: z.string().trim().max(512).optional().default(''),
+    notes: z.string().max(5000).optional().default(''),
+  }).strict().safeParse(request.body)
+  if (!body.success) return response.status(400).json({ error: 'Укажите имя и телефон клиента, проверьте остальные поля' })
+
+  const normalizedPhone = normalizePhone(body.data.phone)
+  if (!/^\+[1-9]\d{6,14}$/.test(normalizedPhone)) return response.status(400).json({ error: 'Укажите корректный номер телефона' })
+  const telegramUsername = normalizeTelegramContact(body.data.telegramUsername)
+  if (telegramUsername === null) return response.status(400).json({ error: 'Укажите корректный username Telegram или ссылку t.me' })
+  const maxUsername = normalizeMaxContact(body.data.maxUsername)
+  if (maxUsername === null) return response.status(400).json({ error: 'Укажите корректный username MAX, ссылку max.ru или номер телефона' })
+
+  try {
+    const siteId = tenantContext.getStore()!
+    const contacts = [
+      { phone: normalizedPhone },
+      ...(telegramUsername ? [{ telegramUsername }] : []),
+      ...(maxUsername ? [{ maxUsername }] : []),
+    ]
+    const identityLocks = [normalizedPhone, telegramUsername, maxUsername]
+      .filter(Boolean)
+      .map((contact) => `contact:${contact.toLowerCase()}`)
+      .sort()
+    const client = await prisma.$transaction(async (tx) => {
+      for (const identityLock of identityLocks) {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${siteId}), hashtext(${identityLock}))::text AS lock_result`
+      }
+      const [existingClient, existingLead] = await Promise.all([
+        tx.client.findFirst({ where: { siteId, OR: contacts }, select: { id: true } }),
+        tx.lead.findFirst({ where: { siteId, OR: contacts }, select: { id: true } }),
+      ])
+      if (existingClient || existingLead) return null
+
+      return tx.client.create({
+        data: {
+          siteId,
+          identityKey: `${normalizedPhone}:${normalizeTelegramUsername(telegramUsername)}:${normalizeMaxContact(maxUsername)}`,
+          name: body.data.name,
+          phone: normalizedPhone,
+          telegramUsername: telegramUsername || null,
+          maxUsername: maxUsername || null,
+          notes: body.data.notes,
+        },
+      })
+    })
+    if (!client) return response.status(409).json({ error: 'Клиент с таким контактом уже есть в CRM или в заявках' })
+    response.status(201).json(client)
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      return response.status(409).json({ error: 'Клиент с таким контактом уже есть в CRM' })
+    }
+    next(error)
+  }
+})
+
 app.get('/api/admin/reviews', requireAdmin, async (request, response, next) => {
   const status = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).safeParse(request.query.status ?? 'ALL')
   if (!status.success) return response.status(400).json({ error: 'Неизвестный статус отзыва' })

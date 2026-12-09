@@ -6,6 +6,7 @@ import { isTelegramAdminLinkValid } from './telegramAdminLink.js'
 import { isReviewRequestEligible } from './reviewScheduling.js'
 import { groupClientsByIdentity } from './clientIdentity.js'
 import { formatRussianDate, formatRussianDateTime } from './telegramFormatting.js'
+import { getBookingDecisionUpdate } from './bookingDecision.js'
 
 let bot: Bot | undefined
 let reminderJobStarted = false
@@ -276,8 +277,12 @@ function configureBot(instance: Bot) {
       await ctx.reply(`📅 Чтобы перенести запись, отправьте:\n/reschedule ${booking.id} YYYY-MM-DD HH:MM`)
       return ctx.answerCallbackQuery({ text: '⏳ Ожидаю новую дату и время.' })
     }
-    const next = action === 'confirm' ? 'CONFIRMED' : 'CANCELLED'
-    await tenantContext.run(site.id, () => prisma.lead.updateMany({ where: { id, bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, data: { bookingStatus: next, ...(action === 'cancel' ? { status: 'REJECTED' } : {}) } }))
+    const decision = action === 'confirm' ? 'confirm' : 'cancel'
+    const updated = await tenantContext.run(site.id, () => prisma.lead.updateMany({
+      where: { id, status: { in: ['NEW', 'IN_WORK'] }, bookingStatus: { in: ['PENDING', 'CONFIRMED'] } },
+      data: getBookingDecisionUpdate(decision),
+    }))
+    if (!updated.count) return ctx.answerCallbackQuery({ text: '⚠️ Запись уже обработана или недоступна.' })
     await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() })
     await ctx.answerCallbackQuery({ text: action === 'confirm' ? '✅ Запись подтверждена.' : '❌ Запись отменена.' })
   })

@@ -155,6 +155,7 @@ function App() {
   const [newsEditor, setNewsEditor] = useState<NewsPost | null | false>(false)
   const [workTypeEditor, setWorkTypeEditor] = useState<WorkType | null | false>(false)
   const [manicureServiceEditor, setManicureServiceEditor] = useState<ManicureService | null | false>(false)
+  const [clientEditor, setClientEditor] = useState(false)
 
   useEffect(() => {
     const resetToken = new URLSearchParams(window.location.hash.slice(1)).get('password-reset')
@@ -680,28 +681,28 @@ function App() {
 
       <main className="admin-main" id="dashboard">
         <header className="topbar"><button className="mobile-menu" aria-label="Открыть меню" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} /></button><div className="breadcrumbs">{templateTabName} <ArrowRight size={14} /> <strong>{currentTitle}</strong></div><div className="topbar-right"><span className="today-date">{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button type="button" className="help-tour-button" onClick={startOnboarding} title="Запустить обучение панели"><HelpCircle size={16} /><span>Помощь / Обучение</span></button><button type="button" className="notification-sound-toggle" aria-pressed={soundEnabled} title={soundEnabled ? 'Выключить звук новых заявок' : 'Включить звук новых заявок'} onClick={() => { if (!soundEnabled) unlockSound(); setSoundEnabled((current) => !current) }}>{soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}<span>{soundEnabled ? 'Звук включён' : 'Звук выключен'}</span></button><span className="admin-avatar">{username.slice(0, 1).toUpperCase() || 'А'}</span></div></header>
-        <div className="page-content">
-          <div className="page-heading"><div><span className="page-kicker">{view === 'leads' ? 'ОБЗОР / ОБРАЩЕНИЯ' : view === 'reviews' ? 'ОТЗЫВЫ / МОДЕРАЦИЯ' : view === 'projects' ? 'КОНТЕНТ / ОБЪЕКТЫ' : view === 'news' ? 'КОНТЕНТ / ПУБЛИКАЦИИ' : view === 'workTypes' || view === 'manicureServices' ? 'КАТАЛОГ / УСЛУГИ' : 'НАСТРОЙКА САЙТА / СТРУКТУРА'}</span><h1>{currentTitle}<span className="heading-count">{currentCount}</span></h1></div>{(view === 'projects' || view === 'news' || view === 'workTypes' || view === 'manicureServices') && <button className="primary-button" onClick={() => view === 'projects' ? setProjectEditor(null) : view === 'news' ? setNewsEditor(null) : view === 'manicureServices' ? setManicureServiceEditor(null) : setWorkTypeEditor(null)}><Plus size={17} />{view === 'projects' ? templateId === 'manicure' ? 'Добавить работу' : 'Добавить объект' : view === 'news' ? 'Новая новость' : view === 'manicureServices' ? 'Добавить услугу' : 'Добавить тип работ'}</button>}</div>
+        <div className={view === 'leads' ? 'page-content leads-page' : 'page-content'}>
+          <div className="page-heading"><div><span className="page-kicker">{view === 'leads' ? 'ОБРАЩЕНИЯ / РАБОЧИЙ СПИСОК' : view === 'reviews' ? 'ОТЗЫВЫ / МОДЕРАЦИЯ' : view === 'projects' ? 'КОНТЕНТ / ОБЪЕКТЫ' : view === 'news' ? 'КОНТЕНТ / ПУБЛИКАЦИИ' : view === 'workTypes' || view === 'manicureServices' ? 'КАТАЛОГ / УСЛУГИ' : 'НАСТРОЙКА САЙТА / СТРУКТУРА'}</span><h1>{currentTitle}<span className="heading-count">{currentCount}</span></h1></div>{(view === 'projects' || view === 'news' || view === 'workTypes' || view === 'manicureServices' || view === 'clients') && <button className="primary-button" onClick={() => view === 'projects' ? setProjectEditor(null) : view === 'news' ? setNewsEditor(null) : view === 'manicureServices' ? setManicureServiceEditor(null) : view === 'workTypes' ? setWorkTypeEditor(null) : setClientEditor(true)}><Plus size={17} />{view === 'projects' ? templateId === 'manicure' ? 'Добавить работу' : 'Добавить объект' : view === 'news' ? 'Новая новость' : view === 'manicureServices' ? 'Добавить услугу' : view === 'workTypes' ? 'Добавить тип работ' : 'Добавить клиента'}</button>}</div>
           {view === 'builder' && landing && <LandingBuilder initial={landing} onSaved={async () => { await loadData(); setNotice('Настройки лендинга сохранены') }} />}
 
           {view === 'leads' && <>
             <section className="summary-grid" aria-label="Сводка заявок">
-              <SummaryCard label="Всего заявок" value={summary.total} icon={<ClipboardList size={17} />} tone="neutral" />
-              <SummaryCard label="Новые" value={summary.NEW} icon={<ArrowDownLeft size={17} />} tone="orange" />
-              <SummaryCard label="В работе" value={summary.IN_WORK} icon={<Check size={17} />} tone="green" />
-              <SummaryCard label="Завершены" value={summary.COMPLETED} icon={<Check size={17} />} tone="neutral" />
+              <SummaryCard label="Всего обращений" detail="За всё время" value={summary.total} icon={<ClipboardList size={17} />} tone="neutral" />
+              <SummaryCard label="Ожидают ответа" detail="Новые заявки" value={summary.NEW} icon={<ArrowDownLeft size={17} />} tone="orange" />
+              <SummaryCard label="В работе" detail="Принятые заявки" value={summary.IN_WORK} icon={<Check size={17} />} tone="green" />
+              <SummaryCard label="Завершены" detail="Выполненные заявки" value={summary.COMPLETED} icon={<Check size={17} />} tone="neutral" />
             </section>
             <section className="data-section">
-              <div className="toolbar"><div><h2>Входящие обращения</h2><p>Заявки с сайта и калькуляторов · по {leadsPageSize} на странице</p></div><button className="icon-button" onClick={() => void loadData()} title="Обновить список"><ArrowRight size={17} /></button></div>
-              <div className="filters"><label className="search-box"><Search size={17} /><input placeholder="Имя, телефон или сообщение" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><kbd>⌕</kbd></label><div className="filter-select"><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }} aria-label="Фильтр по статусу"><option value="ALL">Все статусы</option>{Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={16} /></div></div>
-              <div className="table-wrap"><table><thead><tr><th>ЗАЯВКА</th><th>УСЛУГА</th><th>СТАТУС</th><th>ДАТА</th><th></th></tr></thead><tbody>
+              <div className="toolbar"><div><h2>Список обращений</h2><p>Заявки с сайта и записи на услуги · по {leadsPageSize} на странице</p></div><button className="icon-button" onClick={() => void loadData()} title="Обновить список"><ArrowRight size={17} /></button></div>
+              <div className="filters"><label className="search-box"><Search size={17} /><input placeholder="Имя, телефон или комментарий" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><kbd>⌕</kbd></label><div className="filter-select"><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }} aria-label="Фильтр по статусу"><option value="ALL">Все статусы</option>{Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={16} /></div></div>
+              <div className="table-wrap"><table><thead><tr><th>КЛИЕНТ</th><th>УСЛУГА И ДЕТАЛИ</th><th>СТАТУС</th><th>ДАТА ОБРАЩЕНИЯ</th><th></th></tr></thead><tbody>
               {busy ? <tr><td colSpan={5} className="table-state"><LoaderCircle className="spin" size={22} />Загружаем заявки</td></tr> : leads.length ? leads.map((lead) => <tr key={lead.id} onClick={() => setSelectedLead(lead)} className="clickable-row">
                 <td><strong>{lead.name}</strong><a href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`} onClick={(event) => event.stopPropagation()}>{lead.phone}</a></td>
                 <td>{lead.service}{lead.appointmentSlot ? <small className="lead-volume">Запись: {formatAppointment(lead.appointmentSlot)}</small> : null}{lead.quantity !== null && lead.unit ? <small className="lead-volume">{lead.quantity} {lead.unit}</small> : null}{lead.totalPrice !== null && lead.totalPrice !== undefined && <small className="lead-volume">Итого: {new Intl.NumberFormat('ru-RU').format(Number(lead.totalPrice))} ₽</small>}</td>
-                <td><StatusBadge status={lead.status} />{(lead.discountPercent ?? 0) > 0 && <span className="discount-badge">Скидка {lead.discountPercent}% · Новый клиент</span>}</td>
+                <td><div className="lead-status-stack"><StatusBadge status={lead.status} /><BookingStatusBadge lead={lead} /></div>{(lead.discountPercent ?? 0) > 0 && <span className="discount-badge">Скидка {lead.discountPercent}% · Новый клиент</span>}</td>
                 <td>{formatDate(lead.createdAt)}</td>
                 <td><div className="lead-row-actions"><button className="delete-action" title="Удалить заявку" aria-label={`Удалить заявку от ${lead.name}`} onClick={(event) => { event.stopPropagation(); void removeLead(lead) }}><Trash2 size={16} /></button><ArrowUpRight size={16} /></div></td>
-              </tr>) : <tr><td colSpan={5} className="empty-state"><ClipboardList size={27} /><strong>Здесь пока пусто</strong><span>Новые обращения появятся в этом списке</span></td></tr>}
+              </tr>) : <tr><td colSpan={5} className="empty-state"><ClipboardList size={27} /><strong>Заявок пока нет</strong><span>Новые обращения появятся здесь</span></td></tr>}
               </tbody></table></div>
               <div className="table-footer"><span>Показано {total ? (page - 1) * leadsPageSize + 1 : 0}–{Math.min(page * leadsPageSize, total)} из {total}</span><div className="pagination"><button disabled={page <= 1 || busy} onClick={() => setPage(page - 1)} aria-label="Предыдущая страница"><ArrowLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(total / leadsPageSize))}</span><button disabled={page >= Math.ceil(total / leadsPageSize) || busy} onClick={() => setPage(page + 1)} aria-label="Следующая страница"><ArrowRight size={15} /></button></div></div>
             </section>
@@ -828,6 +829,7 @@ function App() {
 
       {selectedLead && <LeadDetails lead={selectedLead} onClose={() => setSelectedLead(null)} onStatus={changeStatus} onComplete={() => setCompletionLead(selectedLead)} onEditCompleted={() => setCompletionLead(selectedLead)} onDelete={removeLead} />}
       {selectedClient && <ClientDetails client={selectedClient} onClose={() => setSelectedClient(null)} onSaved={async (notes) => { try { await request(`/admin/clients/${selectedClient.id}`, { method: 'PATCH', body: JSON.stringify({ notes, clientIds: selectedClient.sourceIds ?? [selectedClient.id] }) }); setClients((current) => current.map((client) => client.id === selectedClient.id ? { ...client, notes } : client)); setSelectedClient((current) => current ? { ...current, notes } : current); setNotice('Заметки сохранены') } catch (error) { setNotice(error instanceof Error ? error.message : 'Не удалось сохранить заметки'); throw error } }} onCopy={(value) => { void navigator.clipboard.writeText(value).then(() => setNotice('Скопировано')).catch(() => setNotice('Не удалось скопировать')) }} />}
+      {clientEditor && <ClientEditor onClose={() => setClientEditor(false)} onSaved={async () => { setClientEditor(false); await loadData(); setNotice('Клиент добавлен в CRM') }} />}
       {completionLead && <CompletionEditor lead={completionLead} templateId={templateId} editing={completionLead.status === 'COMPLETED'} onClose={() => setCompletionLead(null)} onSaved={(work) => completionLead.status === 'COMPLETED' ? saveCompletedWork(completionLead, work) : changeStatus(completionLead, 'COMPLETED', work)} />}
       {projectEditor !== false && <ProjectEditor project={projectEditor} templateId={templateId} onClose={() => setProjectEditor(false)} onSaved={async () => { setProjectEditor(false); await loadData(); setNotice(templateId === 'manicure' ? 'Работа сохранена' : templateId === 'cafe' ? 'Позиция меню сохранена' : 'Объект сохранен') }} />}
       {newsEditor !== false && <NewsEditor item={newsEditor} templateId={templateId} onClose={() => setNewsEditor(false)} onSaved={async () => { setNewsEditor(false); await loadData(); setNotice('Публикация сохранена') }} />}
@@ -853,12 +855,19 @@ function App() {
   )
 }
 
-function SummaryCard({ label, value, icon, tone }: { label: string; value: number; icon: React.ReactNode; tone: string }) {
-  return <article className="summary-card"><span className={`summary-icon ${tone}`}>{icon}</span><span className="summary-label">{label}</span><strong>{value}</strong><span className="summary-foot">за все время</span></article>
+function SummaryCard({ label, detail, value, icon, tone }: { label: string; detail: string; value: number; icon: React.ReactNode; tone: string }) {
+  return <article className="summary-card"><span className={`summary-icon ${tone}`}>{icon}</span><span className="summary-label">{label}</span><strong>{value}</strong><span className="summary-foot">{detail}</span></article>
 }
 
 function StatusBadge({ status }: { status: Status }) {
   return <span className={`status-badge status-${status.toLowerCase()}`}><i />{statusNames[status]}</span>
+}
+
+function BookingStatusBadge({ lead }: { lead: Lead }) {
+  if (!lead.appointmentSlot) return null
+  if (lead.bookingStatus === 'CONFIRMED') return <span className="booking-status-badge">Запись подтверждена</span>
+  if (lead.bookingStatus === 'PENDING') return <span className="booking-status-badge pending">Ожидает подтверждения</span>
+  return null
 }
 
 function ClientDetails({ client, onClose, onSaved, onCopy }: { client: Client; onClose: () => void; onSaved: (notes: string) => Promise<void>; onCopy: (value: string) => void }) {
@@ -938,11 +947,42 @@ function PasswordResetScreen({ token, onComplete, onCancel }: {
   </main>
 }
 
+function ClientEditor({ onClose, onSaved }: { onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const [draft, setDraft] = useState({ name: '', phone: '', telegramUsername: '', maxUsername: '', notes: '' })
+  const [saving, setSaving] = useState(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    try {
+      await request('/admin/clients', { method: 'POST', body: JSON.stringify(draft) })
+      await onSaved()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Не удалось добавить клиента', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <EditorModal title="Добавить клиента" eyebrow="КЛИЕНТСКАЯ БАЗА" onClose={onClose}>
+    <form className="editor-form" onSubmit={submit}>
+      <p className="crm-form-note">Имя и телефон обязательны. Telegram, MAX и заметки можно добавить позже.</p>
+      <label>Имя клиента<input required minLength={2} maxLength={100} autoComplete="name" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+      <label>Телефон<input required type="tel" minLength={7} maxLength={32} autoComplete="tel" value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} placeholder="+7 (999) 123-45-67" /></label>
+      <div className="form-two">
+        <label>Telegram, необязательно<input maxLength={512} value={draft.telegramUsername} onChange={(event) => setDraft({ ...draft, telegramUsername: event.target.value })} placeholder="@username или t.me/username" /></label>
+        <label>MAX, необязательно<input maxLength={512} value={draft.maxUsername} onChange={(event) => setDraft({ ...draft, maxUsername: event.target.value })} placeholder="@username или номер телефона" /></label>
+      </div>
+      <label>Заметки<textarea rows={3} maxLength={5000} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} placeholder="Предпочтения и важные детали" /></label>
+      <EditorActions onClose={onClose} saving={saving} />
+    </form>
+  </EditorModal>
+}
+
 function LeadDetails({ lead, onClose, onStatus, onComplete, onEditCompleted, onDelete }: { lead: Lead; onClose: () => void; onStatus: (lead: Lead, status: Status) => void; onComplete: () => void; onEditCompleted: () => void; onDelete: (lead: Lead) => void }) {
   const telegram = lead.telegramUsername?.replace(/^@+/, '')
   return <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="lead-drawer">
     <header><button className="back-button" onClick={onClose}><ArrowLeft size={17} />К списку</button><div className="drawer-header-actions"><button className="delete-action" title="Удалить заявку" aria-label={`Удалить заявку от ${lead.name}`} onClick={() => onDelete(lead)}><Trash2 size={17} /></button><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></div></header>
-    <span className="page-kicker">ОБРАЩЕНИЕ · {lead.id.slice(-7).toUpperCase()}</span><h2>{lead.name}</h2><StatusBadge status={lead.status} />
+    <span className="page-kicker">ОБРАЩЕНИЕ · {lead.id.slice(-7).toUpperCase()}</span><h2>{lead.name}</h2><StatusBadge status={lead.status} /><BookingStatusBadge lead={lead} />
     {(lead.discountPercent ?? 0) > 0 && <span className="discount-badge">Скидка {lead.discountPercent}% · Новый клиент</span>}
     <div className="lead-data">
       <label>Телефон<a href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`}>{lead.phone}<ArrowUpRight size={15} /></a></label>
@@ -1116,8 +1156,8 @@ function ImageField({ url, setUrl, optional = false, label = 'Фотографи
   return <div className="image-field"><label>{label} {optional && <span>(необязательно)</span>}<div className="image-input-row"><input placeholder="URL изображения" required={!optional} value={url} onChange={(event) => setUrl(event.target.value)} /><label className="upload-button" title="Загрузить фотографию">{uploading ? <LoaderCircle className="spin" size={17} /> : <FileImage size={17} />}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => void upload(event.target.files?.[0])} /></label></div></label>{url && <img className="image-preview" src={url} alt="Предпросмотр" />}</div>
 }
 
-function EditorModal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="editor-modal"><header><div><span className="page-kicker">КОНТЕНТ САЙТА</span><h2>{title}</h2></div><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></header>{children}</section></div>
+function EditorModal({ title, eyebrow = 'КОНТЕНТ САЙТА', onClose, children }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="editor-modal" role="dialog" aria-modal="true" aria-labelledby="editor-modal-title"><header><div><span className="page-kicker">{eyebrow}</span><h2 id="editor-modal-title">{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></header>{children}</section></div>
 }
 
 function EditorActions({ onClose, saving }: { onClose: () => void; saving: boolean }) {

@@ -55,11 +55,11 @@ services:
       retries: 8
   client:
     build: { context: ./frontend-client }
-    ports: ["127.0.0.1:${CLIENT_PORT:-3000}:80"]
+    ports: ["127.0.0.1::80"]
     depends_on: { backend: { condition: service_healthy } }
   admin:
     build: { context: ./frontend-admin }
-    ports: ["127.0.0.1:${ADMIN_PORT:-3001}:80"]
+    ports: ["127.0.0.1::80"]
     depends_on: { backend: { condition: service_healthy } }
   ops-monitor:
     build: { context: ./ops-monitor }
@@ -67,7 +67,7 @@ services:
       OPS_USER: ${OPS_USER:?OPS_USER is required}
       OPS_PASSWORD: ${OPS_PASSWORD:?Set an OPS_PASSWORD with at least 16 characters}
       PORT: 8080
-    ports: ["127.0.0.1:${OPS_PORT:-8088}:8080"]
+    ports: ["127.0.0.1::8080"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host:ro

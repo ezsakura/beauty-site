@@ -8,6 +8,8 @@
 
 Требуются Docker Engine и Docker Compose plugin.
 
+Подробные команды для запуска нескольких экземпляров, просмотра логов, перезапуска и очистки приведены в [руководстве по локальному Docker](LOCAL-DOCKER.md).
+
 Создаст .env файл с уникальными секретами.
 
 ```sh
@@ -16,15 +18,41 @@ bash scripts/init-local-env.sh
 
 Файл [`.env.example`](.env.example) описывает переменные окружения, но для локальной разработки используйте скрипт: он создаёт секреты и не перезаписывает существующий `.env`.
 
-```sh
-docker compose -f docker-compose.dev.yml up --build
+Для запуска локального экземпляра в PowerShell из корня репозитория задайте ему имя Compose-проекта. Docker автоматически выберет свободные локальные порты для сайта, панели и монитора:
+
+```powershell
+$project = "salon-one"
+docker compose -p $project -f docker-compose.dev.yml up --build -d
+docker compose -p $project -f docker-compose.dev.yml port client 80
+docker compose -p $project -f docker-compose.dev.yml port admin 80
+docker compose -p $project -f docker-compose.dev.yml port ops-monitor 8080
 ```
 
-- Сайт: http://localhost:3000
-- Панель администратора: http://localhost:3001
-- Монитор сервера: http://localhost:8088 (логин и пароль `OPS_USER` / `OPS_PASSWORD` из `.env`)
+Для одновременного запуска других экземпляров повторите команды с уникальным именем для каждого, например `$project = "salon-two"`. Откройте адреса `http://localhost:<порт>`, выведенные командами `port`. Для монитора используйте `OPS_USER` и `OPS_PASSWORD` из `.env`. Данные PostgreSQL и загруженные файлы каждого экземпляра хранятся в отдельных Docker volumes. Количество экземпляров ограничено ресурсами компьютера и доступными портами.
 
-При первом открытии сайт предложит пройти настройку. Шаблон можно задать переменной `SITE_TEMPLATE` (`manicure` или `brows`). Чтобы начать заново, остановите окружение и удалите локальные данные командой `docker compose -f docker-compose.dev.yml down -v`.
+Чтобы остановить один экземпляр, не удаляя его данные:
+
+```powershell
+$project = "salon-one"
+docker compose -p $project -f docker-compose.dev.yml down
+```
+
+Чтобы очистить только базу данных экземпляра (загруженные файлы сохранятся), сначала остановите его и удалите его PostgreSQL volume:
+
+```powershell
+$project = "salon-one"
+docker compose -p $project -f docker-compose.dev.yml down
+docker volume rm "${project}_postgres-dev-data"
+```
+
+Следующий запуск `up` создаст пустую базу, применит миграции и запустит начальное заполнение. Чтобы удалить все данные экземпляра, включая загруженные файлы:
+
+```powershell
+$project = "salon-one"
+docker compose -p $project -f docker-compose.dev.yml down -v
+```
+
+При первом открытии сайт предложит пройти настройку. Шаблон можно задать переменной `SITE_TEMPLATE` (`manicure` или `brows`).
 
 Токен Telegram можно задать в `.env` или сохранить при первоначальной настройке; на этом обязательном шаге нужно также привязать личный чат администратора через ссылку бота. Кнопка «Сбросить пароль» на странице входа отправляет в этот чат одноразовую ссылку для смены пароля и, при необходимости, логина. Токен MAX можно добавить при настройке или позже в панели. Telegram работает через long polling, поэтому `TELEGRAM_WEBHOOK_SECRET` не используется. MAX принимает webhook только с секретом из `MAX_WEBHOOK_SECRET`; production-адрес по умолчанию — `https://<домен-сайта>/api/max/webhook`, либо укажите `MAX_WEBHOOK_URL`. Для локального MAX нужен доступный извне HTTPS-адрес. Каналы подключаются независимо, уведомления отправляются во все подключённые каналы.
 
