@@ -2,7 +2,11 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { prisma } from './db.js'
 
 const apiBaseUrl = 'https://platform-api2.max.ru'
-const webhookSecret = process.env.MAX_WEBHOOK_SECRET?.trim() || randomBytes(32).toString('hex')
+const configuredWebhookSecret = process.env.MAX_WEBHOOK_SECRET?.trim()
+if (process.env.NODE_ENV === 'production' && (configuredWebhookSecret?.length ?? 0) < 16) {
+  throw new Error('Production requires a MAX_WEBHOOK_SECRET with at least 16 characters')
+}
+const webhookSecret = configuredWebhookSecret || randomBytes(32).toString('hex')
 
 export class MaxApiError extends Error {
   constructor(message: string, readonly status: number) {

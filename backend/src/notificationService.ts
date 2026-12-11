@@ -45,6 +45,7 @@ export async function notifyBooking(bookingId: string, event: NotificationEvent 
     `💅 Услуга: ${booking.service}`,
     appointment ? `🕒 Время: ${appointment.time}\n📅 Дата: ${appointment.date}` : '🗓️ Дата и время не указаны',
     booking.totalPrice ? `💰 Стоимость: ${booking.totalPrice} ₽` : '',
+    booking.priceChangeReason ? `📝 Изменение стоимости: ${booking.priceChangeReason}` : '',
     booking.discountPercent ? `🎁 Скидка ${booking.discountPercent}% · новый клиент` : '',
     booking.client?.notes ? `📝 Заметки: ${booking.client.notes}` : '',
     event === 'updated' ? `📌 Статус: ${statusNames[booking.status] ?? booking.status}` : '',

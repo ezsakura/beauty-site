@@ -31,7 +31,7 @@ services:
       MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
       MAX_BOT_USERNAME: ${MAX_BOT_USERNAME:-}
       MAX_WEBHOOK_URL: ${MAX_WEBHOOK_URL:-}
-      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:-}
+      MAX_WEBHOOK_SECRET: ${MAX_WEBHOOK_SECRET:?MAX_WEBHOOK_SECRET is required}
     depends_on: { postgres: { condition: service_healthy } }
   seed:
     build: { context: ./backend }

@@ -2,6 +2,7 @@ import http from 'node:http'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { timingSafeEqual } from 'node:crypto'
 
 const run = promisify(execFile)
 const port = Number(process.env.PORT || 8080)
@@ -9,6 +10,7 @@ const user = process.env.OPS_USER || ''
 const password = process.env.OPS_PASSWORD || ''
 if (password.length < 16) throw new Error('OPS_PASSWORD must be at least 16 characters')
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const authFailures = new Map()
 async function docker(args) { const { stdout } = await run('docker', args, { timeout: 5000, maxBuffer: 1024 * 1024 }); return stdout }
 async function snapshot() {
   const [containers, disk, uptime] = await Promise.all([
@@ -31,7 +33,24 @@ async function snapshot() {
 }
 const server = http.createServer(async (req, res) => {
   const expected = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
-  if (req.headers.authorization !== expected) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Operations"', 'Cache-Control': 'no-store' }); return res.end('Authentication required') }
+  const supplied = Buffer.from(req.headers.authorization || '')
+  const expectedBuffer = Buffer.from(expected)
+  const authorized = supplied.length === expectedBuffer.length && timingSafeEqual(supplied, expectedBuffer)
+  const clientIp = req.socket.remoteAddress || 'unknown'
+  const failure = authFailures.get(clientIp)
+  if (failure?.until > Date.now()) {
+    res.writeHead(429, { 'Retry-After': String(Math.ceil((failure.until - Date.now()) / 1000)), 'Cache-Control': 'no-store' })
+    return res.end('Too many authentication attempts')
+  }
+  if (!authorized) {
+    const nextCount = (failure?.count || 0) + 1
+    authFailures.set(clientIp, nextCount >= 5
+      ? { count: nextCount, until: Date.now() + 15 * 60_000 }
+      : { count: nextCount, until: 0 })
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Operations"', 'Cache-Control': 'no-store' })
+    return res.end('Authentication required')
+  }
+  authFailures.delete(clientIp)
   res.setHeader('Cache-Control', 'no-store')
   try {
     const url = new URL(req.url, 'http://localhost')

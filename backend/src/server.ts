@@ -21,6 +21,7 @@ import { createAdminPasswordReset, hashAdminPasswordResetToken } from './adminPa
 import { normalizeMaxContact, normalizeTelegramContact } from './contactIdentifiers.js'
 import { calculateFirstVisitPrice } from './firstVisitPromotion.js'
 import { isBookingDateInRange } from './bookingDateRange.js'
+import { buildFinanceReport } from './financeAnalytics.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3002)
@@ -28,6 +29,7 @@ const uploadDirectory = path.resolve(process.env.UPLOAD_DIR ?? './uploads')
 const jwtSecret = process.env.JWT_SECRET ?? ''
 const adminDomain = process.env.ADMIN_DOMAIN
 const siteDomain = process.env.SITE_DOMAIN
+const dummyAdminPasswordHash = bcrypt.hashSync(randomBytes(32).toString('hex'), 12)
 const leadStatuses = ['NEW', 'IN_WORK', 'REJECTED', 'COMPLETED'] as const
 type LeadStatus = typeof leadStatuses[number]
 const leadTransitions: Record<LeadStatus, readonly LeadStatus[]> = {
@@ -49,6 +51,7 @@ if (!jwtSecret) throw new Error('JWT_SECRET must be configured')
 if (process.env.NODE_ENV === 'production' && (jwtSecret === 'local-dev-jwt-secret-change-before-deployment' || jwtSecret.length < 32)) throw new Error('Production requires a unique JWT_SECRET with at least 32 characters')
 if (process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== 'true') throw new Error('Production requires COOKIE_SECURE=true')
 if (process.env.NODE_ENV === 'production' && (process.env.SETUP_TOKEN?.trim().length ?? 0) < 32) throw new Error('Production requires a SETUP_TOKEN with at least 32 characters')
+if (process.env.NODE_ENV === 'production' && (process.env.MAX_WEBHOOK_SECRET?.trim().length ?? 0) < 16) throw new Error('Production requires a MAX_WEBHOOK_SECRET with at least 16 characters')
 
 mkdirSync(uploadDirectory, { recursive: true })
 // Local traffic goes through one Nginx hop. Production traffic goes through
@@ -89,7 +92,7 @@ app.use('/api', async (request, response, next) => {
   if (request.path === '/health') return next()
   if (request.path === '/tls/authorize') return next()
   try {
-    const supplied = request.get('x-tenant-domain')
+    const supplied = process.env.NODE_ENV === 'production' ? undefined : request.get('x-tenant-domain')
     let domain = (supplied || request.get('host') || '').split(':')[0].toLowerCase().replace(/\.$/, '')
     if (domain === '127.0.0.1') domain = 'localhost'
     if (domain.startsWith('admin.')) domain = domain.slice('admin.'.length)
@@ -143,6 +146,7 @@ function requireSetupToken(request: Request, response: Response) {
 
 function safeImageUrl(value: string) {
   if (value === '') return true
+  if (/["'()\\ ]/.test(value)) return false
   if (value.startsWith('/uploads/') && !value.startsWith('//') && !/[\\\u0000-\u001f]/.test(value)) return true
   try {
     const url = new URL(value)
@@ -159,6 +163,7 @@ const setupTelegramLinkLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 10, s
 const passwordResetRequestLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 3, standardHeaders: true, legacyHeaders: false })
 const passwordResetCompleteLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false })
 const availabilityLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false })
+const publicReadLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false })
 
 app.get('/api/health', (_request, response) => response.json({ status: 'ok' }))
 app.post('/api/max/webhook', async (request, response, next) => {
@@ -168,10 +173,10 @@ app.post('/api/max/webhook', async (request, response, next) => {
     response.sendStatus(200)
   } catch (error) { next(error) }
 })
-app.get('/api/config', async (_request, response, next) => {
+app.get('/api/config', publicReadLimiter, async (_request, response, next) => {
   try { const site = await prisma.site.findUniqueOrThrow({ where: { id: tenantContext.getStore()! }, select: { templateName: true, themeConfig: true, studioName: true, addressInfo: true, isInitialized: true, telegramBotToken: true, maxBotToken: true } }); response.set('Cache-Control', 'no-store').json({ templateType: site.templateName, template_type: site.templateName, theme: site.themeConfig, studioName: site.studioName, addressInfo: site.addressInfo, needsSetup: !site.isInitialized, telegramEnabled: Boolean(site.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN), maxEnabled: Boolean(site.maxBotToken || process.env.MAX_BOT_TOKEN) }) } catch (error) { next(error) }
 })
-app.get('/api/tls/authorize', async (request, response) => {
+app.get('/api/tls/authorize', publicReadLimiter, async (request, response) => {
   const domain = String(request.query.domain ?? '').toLowerCase().replace(/\.$/, '')
   const siteDomain = domain.startsWith('admin.') ? domain.slice('admin.'.length) : domain
   if (!domain || domain === 'localhost' || domain === adminDomain?.toLowerCase() || !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) return response.sendStatus(404)
@@ -182,7 +187,7 @@ app.get('/api/tls/authorize', async (request, response) => {
 const moscowOffset = '+03:00'
 const localDateTime = (date: string, time: string) => new Date(`${date}T${time}:00${moscowOffset}`)
 
-app.get('/api/site-config', async (_request, response, next) => {
+app.get('/api/site-config', publicReadLimiter, async (_request, response, next) => {
   try {
     const siteId = tenantContext.getStore()!
     const site = await prisma.site.findUniqueOrThrow({ where: { id: siteId } })
@@ -269,6 +274,7 @@ app.post('/api/bookings', leadLimiter, async (request, response, next) => {
   const maxUsername = normalizeMaxContact(body.data.max ?? body.data.maxUsername)
   if (maxUsername === null) return response.status(400).json({ error: 'MAX: укажите корректный username, ссылку max.ru или номер телефона.' })
   try {
+    if (await findBlockedContact(body.data.phone, telegramUsername)) return response.status(403).json({ error: 'Приём заявок с этими контактами ограничен. Свяжитесь со студией другим способом.' })
     const parsedDate = new Date(`${body.data.date}T00:00:00Z`)
     if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== body.data.date) return response.status(400).json({ error: 'Некорректная дата' })
     if (!isBookingDateInRange(body.data.date)) return response.status(400).json({ error: 'Запись доступна не далее чем на один месяц вперёд' })
@@ -629,7 +635,7 @@ app.delete('/api/admin/blocked-slots/:id', requireAdmin, requireSameOrigin, asyn
   try { const result = await prisma.blockedSlot.deleteMany({ where: { id: String(request.params.id) } }); if (!result.count) return response.status(404).json({ error: 'Блокировка не найдена' }); response.status(204).end() } catch (error) { next(error) }
 })
 
-app.get('/api/setup/status', async (_request, response, next) => {
+app.get('/api/setup/status', publicReadLimiter, async (_request, response, next) => {
   try { const site = await prisma.site.findUnique({ where: { id: tenantContext.getStore()! }, select: { isInitialized: true, templateName: true } }); response.json({ setupRequired: !site?.isInitialized, templateType: site?.templateName ?? null }) }
   catch (error) { next(error) }
 })
@@ -735,7 +741,7 @@ app.post('/api/setup', setupLimiter, requireSameOrigin, async (request, response
   } catch (error) { next(error) }
 })
 
-app.get('/api/public/content', async (_request, response, next) => {
+app.get('/api/public/content', publicReadLimiter, async (_request, response, next) => {
   try {
     response.set('Cache-Control', 'no-store, max-age=0')
     const setupSite = await prisma.site.findUniqueOrThrow({ where: { id: tenantContext.getStore()! }, select: { isInitialized: true } })
@@ -804,6 +810,14 @@ function isFutureAppointmentSlot(slot: string) {
   return date > today || (date === today && time > `${now.hour}:${now.minute}`)
 }
 
+async function findBlockedContact(phone: string, telegramUsername: string | null | undefined) {
+  const identifiers = [
+    { kind: 'phone', value: normalizePhone(phone) },
+    ...(telegramUsername ? [{ kind: 'telegram', value: normalizeTelegramUsername(telegramUsername) }] : []),
+  ]
+  return prisma.blockedContact.findFirst({ where: { OR: identifiers } })
+}
+
 app.get('/api/public/manicure/availability', availabilityLimiter, async (request, response, next) => {
   try {
     const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(request.query.date)
@@ -827,6 +841,7 @@ app.post('/api/leads', leadLimiter, async (request, response, next) => {
   const maxUsername = normalizeMaxContact(parsed.data.maxUsername)
   if (parsed.data.maxUsername && !maxUsername) return response.status(400).json({ error: 'Укажите корректный контакт MAX: @username, ссылку max.ru или телефон.' })
   try {
+    if (await findBlockedContact(parsed.data.phone, telegramUsername)) return response.status(403).json({ error: 'Приём заявок с этими контактами ограничен. Свяжитесь со студией другим способом.' })
     const templateId = await getActiveTemplateId()
     let manicureServiceTitle: string | undefined
     if (templateId === 'manicure') {
@@ -881,7 +896,10 @@ app.post('/api/admin/password-reset/request', passwordResetRequestLimiter, requi
       where: { id: account.id },
       data: { passwordResetTokenHash: tokenHash, passwordResetExpiresAt: reset.expiresAt },
     })
-    const resetUrl = new URL(`${request.protocol}://${request.get('host')}/`)
+    const resetBaseUrl = process.env.NODE_ENV === 'production'
+      ? `https://${process.env.ADMIN_DOMAIN || siteDomain}`
+      : request.get('origin') || `${request.protocol}://${request.get('host')}`
+    const resetUrl = new URL('/', resetBaseUrl)
     resetUrl.hash = new URLSearchParams({ 'password-reset': reset.token }).toString()
     try {
       await sendTelegramAdminMessage(siteId, `🔐 Сброс пароля администратора\n\n👤 Логин: ${account.username}\n🔗 Новый пароль: ${resetUrl}\n\n⏳ Ссылка действует 15 минут и используется один раз. Если запрос отправили не вы, просто проигнорируйте сообщение.`)
@@ -944,7 +962,8 @@ app.post('/api/admin/login', adminLoginLimiter, requireSameOrigin, (request, res
   const body = z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) }).safeParse(request.body)
   if (!body.success) return response.status(401).json({ error: 'Неверный логин или пароль' })
   void prisma.adminAccount.findFirst({ where: { siteId: tenantContext.getStore()!, username: body.data.username } }).then(async (account) => {
-    if (!account || !await bcrypt.compare(body.data.password, account.passwordHash)) {
+    const passwordMatches = await bcrypt.compare(body.data.password, account?.passwordHash ?? dummyAdminPasswordHash)
+    if (!account || !passwordMatches) {
       return response.status(401).json({ error: 'Неверный логин или пароль' })
     }
     const token = jwt.sign({ sub: account.username, siteId: tenantContext.getStore(), ver: account.sessionVersion }, jwtSecret, { expiresIn: '12h' })
@@ -959,9 +978,15 @@ app.post('/api/admin/login', adminLoginLimiter, requireSameOrigin, (request, res
   }).catch(next)
 })
 
-app.post('/api/admin/logout', requireAdmin, requireSameOrigin, (_request, response) => {
-  response.clearCookie('admin_session', { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' })
-  response.status(204).end()
+app.post('/api/admin/logout', requireAdmin, requireSameOrigin, async (request: AuthRequest, response, next) => {
+  try {
+    await prisma.adminAccount.updateMany({
+      where: { siteId: tenantContext.getStore()!, username: request.admin },
+      data: { sessionVersion: { increment: 1 } },
+    })
+    response.clearCookie('admin_session', { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' })
+    response.status(204).end()
+  } catch (error) { next(error) }
 })
 
 app.get('/api/admin/session', requireAdmin, (request: AuthRequest, response) => response.json({ username: request.admin }))
@@ -1042,6 +1067,155 @@ app.put('/api/admin/landing', requireAdmin, requireSameOrigin, async (request, r
   } catch (error) { next(error) }
 })
 
+app.get('/api/admin/finance', requireAdmin, async (request, response, next) => {
+  const parsed = z.object({
+    month: z.coerce.number().int().min(1).max(12),
+    year: z.coerce.number().int().min(2000).max(9999),
+  }).strict().safeParse(request.query)
+  if (!parsed.success) return response.status(400).json({ error: 'Укажите корректные месяц и год отчёта' })
+
+  try {
+    const { month, year } = parsed.data
+    const monthStart = `${year}-${String(month).padStart(2, '0')}-01T00:00`
+    const nextMonth = new Date(year, month, 1)
+    const monthEnd = `${String(nextMonth.getFullYear()).padStart(4, '0')}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-01T00:00`
+    const templateId = await getActiveTemplateId()
+    const [leads, services, expenses] = await Promise.all([
+      prisma.lead.findMany({
+        where: {
+          templateId,
+          appointmentSlot: { gte: monthStart, lt: monthEnd },
+          bookingStatus: { not: 'CANCELLED' },
+          OR: [{ status: 'COMPLETED' }, { bookingStatus: { in: ['CONFIRMED', 'COMPLETED'] } }],
+        },
+        select: { appointmentSlot: true, bookingStatus: true, estimate: true, service: true, serviceIds: true, status: true, totalPrice: true },
+      }),
+      prisma.service.findMany({ select: { id: true, title: true, price: true } }),
+      prisma.expense.findMany({
+        where: { date: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) } },
+        select: { amount: true, category: true, date: true },
+        orderBy: { date: 'asc' },
+      }),
+    ])
+    response.json(buildFinanceReport(
+      year,
+      month,
+      leads.map((lead) => ({ ...lead, totalPrice: lead.totalPrice?.toString() ?? null })),
+      services.map((service) => ({ ...service, price: service.price.toString() })),
+      expenses.map((expense) => ({ amount: expense.amount.toString(), category: expense.category, date: expense.date })),
+    ))
+  } catch (error) { next(error) }
+})
+
+const expenseCategories = ['Расходники', 'Аренда', 'Зарплата', 'Реклама', 'Прочее'] as const
+const expenseSchema = z.object({
+  amount: z.coerce.number().positive().max(9999999999),
+  category: z.enum(expenseCategories),
+  description: z.string().trim().max(500).optional().default(''),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const [year, month, day] = value.split('-').map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  }, 'Укажите корректную дату расхода'),
+}).strict()
+
+app.get('/api/admin/expenses', requireAdmin, async (request, response, next) => {
+  const parsed = z.object({
+    month: z.coerce.number().int().min(1).max(12),
+    year: z.coerce.number().int().min(2000).max(9999),
+  }).strict().safeParse(request.query)
+  if (!parsed.success) return response.status(400).json({ error: 'Укажите корректные месяц и год отчёта' })
+
+  try {
+    const { month, year } = parsed.data
+    const start = new Date(Date.UTC(year, month - 1, 1))
+    const end = new Date(Date.UTC(year, month, 1))
+    const expenses = await prisma.expense.findMany({
+      where: { date: { gte: start, lt: end } },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    })
+    response.json(expenses.map((expense) => ({
+      id: expense.id,
+      amount: Number(expense.amount),
+      category: expense.category,
+      description: expense.description,
+      date: expense.date.toISOString(),
+      createdAt: expense.createdAt.toISOString(),
+    })))
+  } catch (error) { next(error) }
+})
+
+app.post('/api/admin/expenses', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  const parsed = expenseSchema.safeParse(request.body)
+  if (!parsed.success) return response.status(400).json({ error: 'Проверьте сумму, категорию и дату расхода' })
+
+  try {
+    const expense = await prisma.expense.create({
+      data: {
+        amount: parsed.data.amount,
+        category: parsed.data.category,
+        description: parsed.data.description,
+        date: new Date(`${parsed.data.date}T12:00:00.000Z`),
+      },
+    })
+    response.status(201).json({
+      id: expense.id,
+      amount: Number(expense.amount),
+      category: expense.category,
+      description: expense.description,
+      date: expense.date.toISOString(),
+      createdAt: expense.createdAt.toISOString(),
+    })
+  } catch (error) { next(error) }
+})
+
+app.delete('/api/admin/expenses/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  try {
+    const id = Array.isArray(request.params.id) ? request.params.id[0] : request.params.id
+    if (!id) return response.status(400).json({ error: 'Укажите расход для удаления' })
+    const expense = await prisma.expense.deleteMany({ where: { id } })
+    if (expense.count === 0) return response.status(404).json({ error: 'Расход не найден' })
+    response.status(204).send()
+  } catch (error) { next(error) }
+})
+
+app.get('/api/admin/blocked-contacts', requireAdmin, async (_request, response, next) => {
+  try {
+    response.json(await prisma.blockedContact.findMany({ orderBy: { createdAt: 'desc' } }))
+  } catch (error) { next(error) }
+})
+
+app.post('/api/admin/blocked-contacts', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  const body = z.object({ kind: z.enum(['phone', 'telegram']), value: z.string().trim().min(1).max(512) }).strict().safeParse(request.body)
+  if (!body.success) return response.status(400).json({ error: 'Укажите номер телефона или username Telegram.' })
+  let value: string
+  if (body.data.kind === 'phone') {
+    value = normalizePhone(body.data.value)
+    if (!/^\+[1-9]\d{7,14}$/.test(value)) return response.status(400).json({ error: 'Укажите корректный номер телефона.' })
+  } else {
+    const normalized = normalizeTelegramContact(body.data.value)
+    if (!normalized) return response.status(400).json({ error: 'Укажите корректный username Telegram: @username или ссылку t.me/username.' })
+    value = normalizeTelegramUsername(normalized)
+  }
+  try {
+    const contact = await prisma.blockedContact.create({ data: { siteId: tenantContext.getStore()!, kind: body.data.kind, value } })
+    response.status(201).json(contact)
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') return response.status(409).json({ error: 'Этот контакт уже заблокирован.' })
+    next(error)
+  }
+})
+
+app.delete('/api/admin/blocked-contacts/:id', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  try {
+    const id = Array.isArray(request.params.id) ? request.params.id[0] : request.params.id
+    if (!id) return response.status(400).json({ error: 'Укажите блокировку для удаления.' })
+    const deleted = await prisma.blockedContact.deleteMany({ where: { id } })
+    if (!deleted.count) return response.status(404).json({ error: 'Блокировка не найдена.' })
+    response.status(204).send()
+  } catch (error) { next(error) }
+})
+
 app.get('/api/admin/leads', requireAdmin, async (request, response, next) => {
   try {
     const page = Math.min(1_000_000, Math.max(1, Number(request.query.page) || 1))
@@ -1060,6 +1234,75 @@ app.get('/api/admin/leads', requireAdmin, async (request, response, next) => {
     ])
     response.json({ items, total, page, pageSize })
   } catch (error) { next(error) }
+})
+
+app.post('/api/admin/leads', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  const body = z.object({
+    name: z.string().trim().min(2).max(100),
+    phone: z.string().trim().min(7).max(32),
+    serviceIds: z.array(z.string().min(1)).min(1).max(20),
+    appointmentSlot: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:0[9]|1[0-9]|20):(?:00|30)$/),
+    totalPrice: z.number().min(0).max(1_000_000),
+    discountPercent: z.number().int().min(0).max(100).default(0),
+    status: z.enum(['NEW', 'IN_WORK']).default('IN_WORK'),
+    message: z.string().trim().max(2000).default(''),
+  }).strict().safeParse(request.body)
+  if (!body.success) return response.status(400).json({ error: 'Проверьте имя, телефон, услуги, дату и время записи' })
+  const phone = normalizePhone(body.data.phone)
+  if (!/^\+7\d{10}$/.test(phone)) return response.status(400).json({ error: 'Введите корректный номер телефона: +7 и 10 цифр' })
+  const slotDate = body.data.appointmentSlot.slice(0, 10)
+  const [year, month, day] = slotDate.split('-').map(Number)
+  const verifiedDate = new Date(Date.UTC(year, month - 1, day))
+  if (verifiedDate.getUTCFullYear() !== year || verifiedDate.getUTCMonth() !== month - 1 || verifiedDate.getUTCDate() !== day) return response.status(400).json({ error: 'Укажите корректную дату записи' })
+  try {
+    const [services, workingHour] = await Promise.all([
+      prisma.service.findMany({ where: { id: { in: body.data.serviceIds }, enabled: true }, orderBy: { sortOrder: 'asc' } }),
+      prisma.workingHour.findUnique({ where: { siteId_weekday: { siteId: tenantContext.getStore()!, weekday: verifiedDate.getUTCDay() } } }),
+    ])
+    if (services.length !== new Set(body.data.serviceIds).size) return response.status(400).json({ error: 'Одна из выбранных услуг недоступна. Обновите прайс.' })
+    const durationMinutes = services.reduce((sum, service) => sum + service.durationMinutes, 0)
+    const [hour, minute] = body.data.appointmentSlot.slice(11).split(':').map(Number)
+    const startMinute = hour * 60 + minute
+    const toMinute = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+    if (!workingHour?.enabled || startMinute < toMinute(workingHour.openTime) || startMinute + durationMinutes > toMinute(workingHour.closeTime)) return response.status(400).json({ error: 'Запись выходит за пределы рабочего графика' })
+    const siteId = tenantContext.getStore()!
+    const normalizedPhone = phone
+    const identityKey = `${normalizedPhone}::manual`
+    const titles = services.map((service) => service.title)
+    const templateId = await getActiveTemplateId()
+    const lead = await prisma.$transaction(async (tx) => {
+      const matchedClient = await tx.client.findFirst({ where: { phone: normalizedPhone } })
+      const client = matchedClient
+        ? await tx.client.update({ where: { id: matchedClient.id }, data: { name: body.data.name } })
+        : await tx.client.upsert({
+          where: { siteId_identityKey: { siteId, identityKey } },
+          create: { siteId, identityKey, name: body.data.name, phone: normalizedPhone },
+          update: { name: body.data.name, phone: normalizedPhone },
+        })
+      return tx.lead.create({ data: {
+        siteId,
+        templateId,
+        name: body.data.name,
+        phone: normalizedPhone,
+        clientId: client.id,
+        serviceIds: services.map((service) => service.id),
+        service: titles.join(', '),
+        durationMinutes,
+        totalPrice: body.data.totalPrice,
+        estimate: body.data.totalPrice,
+        discountPercent: body.data.discountPercent,
+        discountReason: body.data.discountPercent ? 'Скидка при создании записи' : null,
+        appointmentSlot: body.data.appointmentSlot,
+        message: body.data.message,
+        status: body.data.status,
+        bookingStatus: body.data.status === 'IN_WORK' ? 'CONFIRMED' : 'PENDING',
+      } })
+    })
+    response.status(201).json(lead)
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') return response.status(409).json({ error: 'Это время уже занято. Выберите другой слот.' })
+    next(error)
+  }
 })
 
 app.get('/api/admin/summary', requireAdmin, async (_request, response, next) => {
@@ -1166,6 +1409,41 @@ app.delete('/api/admin/leads/:id', requireAdmin, requireSameOrigin, async (reque
     if (result === 'missing') return response.status(404).json({ error: 'Заявка не найдена' })
     if (result === 'changed') return response.status(409).json({ error: 'Статус заявки изменился. Обновите список и повторите действие.' })
     response.status(204).end()
+  } catch (error) { next(error) }
+})
+
+const leadPriceSchema = z.object({
+  totalPrice: z.number().min(0).max(99999999.99),
+  priceChangeReason: z.string().trim().max(1000),
+}).strict()
+
+app.patch('/api/admin/leads/:id/price', requireAdmin, requireSameOrigin, async (request, response, next) => {
+  const body = leadPriceSchema.safeParse(request.body)
+  if (!body.success) return response.status(400).json({ error: 'Укажите корректную итоговую стоимость и пояснение' })
+  const id = String(request.params.id ?? '')
+  try {
+    const templateId = await getActiveTemplateId()
+    const result = await prisma.$transaction(async (transaction) => {
+      const current = await transaction.lead.findFirst({ where: { id, templateId } })
+      if (!current) return null
+      const currentPrice = Number(current.totalPrice ?? 0)
+      if (currentPrice !== body.data.totalPrice && !body.data.priceChangeReason) return 'reason-required' as const
+      const updated = await transaction.lead.update({
+        where: { id },
+        data: { totalPrice: body.data.totalPrice, priceChangeReason: body.data.priceChangeReason || null },
+      })
+      if (current.status === 'COMPLETED' && current.clientId && currentPrice !== body.data.totalPrice) {
+        await transaction.client.updateMany({
+          where: { id: current.clientId },
+          data: { totalSpent: { increment: body.data.totalPrice - currentPrice } },
+        })
+      }
+      return updated
+    })
+    if (!result) return response.status(404).json({ error: 'Заявка не найдена' })
+    if (result === 'reason-required') return response.status(400).json({ error: 'Укажите, почему изменилась стоимость' })
+    void notifyBooking(id, 'updated').catch((error) => console.error('Could not notify site owner about booking price update', error))
+    response.json(result)
   } catch (error) { next(error) }
 })
 

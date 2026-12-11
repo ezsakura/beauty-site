@@ -10,6 +10,7 @@ import { getBookingDecisionUpdate } from './bookingDecision.js'
 
 let bot: Bot | undefined
 let reminderJobStarted = false
+const botCache = new Map<string, Bot>()
 const token = process.env.TELEGRAM_BOT_TOKEN
 let username = process.env.BOT_USERNAME?.replace(/^@/, '')
 const BOOKINGS_PAGE_SIZE = 5
@@ -152,7 +153,12 @@ function configureBot(instance: Bot) {
         return client?.telegramChatId === chatId
       })
       if (!linked) return ctx.reply('⚠️ К этой записи уже подключён другой Telegram-аккаунт. Напишите мастеру, если нужно изменить привязку.')
-      return ctx.reply('✅ Готово! Telegram подключён. Напомним о визите за 24 часа.')
+      await ctx.reply('✅ Готово! Telegram подключён. Напомним о визите за 24 часа.')
+      const site = await prisma.site.findUnique({ where: { id: booking.siteId }, select: { addressInfo: true, nicheSettings: true } })
+      const settings = site?.nicheSettings as { addressInfo?: string } | null
+      const address = settings?.addressInfo?.trim() || site?.addressInfo?.trim()
+      if (address) await ctx.reply(`📍 Адрес студии: ${address}\n🗺 Яндекс Карты: https://yandex.ru/maps/?text=${encodeURIComponent(address)}`)
+      return
     }
     await ctx.reply('👋 Бот запущен, но уведомления мастеру ещё не подключены. В панели сайта откройте «Настройки сайта» → «Подключить Telegram» и нажмите «Старт» по персональной ссылке. Напоминания клиенту подключаются по ссылке из подтверждения записи.')
   })
@@ -291,7 +297,36 @@ function configureBot(instance: Bot) {
     reminderJobStarted = true
     cron.schedule('* * * * *', async () => {
     const now = Date.now()
-    const reminderTargets = await prisma.lead.findMany({ where: { appointmentSlot: { not: null }, OR: [{ bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, { status: 'IN_WORK' }] }, include: { client: true, review: true } })
+    const moscowParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(now))
+    const p = Object.fromEntries(moscowParts.map(({ type, value }) => [type, value]))
+    const slotFrom = `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`
+    const toParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Moscow',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(now + 25 * 3_600_000))
+    const t = Object.fromEntries(toParts.map(({ type, value }) => [type, value]))
+    const slotTo = `${t.year}-${t.month}-${t.day}T${t.hour}:${t.minute}`
+    const reminderTargets = await prisma.lead.findMany({
+      where: {
+        appointmentSlot: { gte: slotFrom, lte: slotTo },
+        OR: [{ bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, { status: 'IN_WORK' }],
+      },
+      include: { client: true, review: true },
+      take: 500,
+    })
     for (const lead of reminderTargets) {
       const client = lead.client
       const telegramChatId = client?.telegramChatId
@@ -299,23 +334,37 @@ function configureBot(instance: Bot) {
       const site = await prisma.site.findUnique({ where: { id: lead.siteId } })
       if (!site?.telegramBotToken && !token) continue
       if (!site) continue
-      const telegramApi = new Bot(site.telegramBotToken || token!).api
+      const botToken = site.telegramBotToken || token!
+      let telegramBot = botCache.get(botToken)
+      if (!telegramBot) {
+        telegramBot = new Bot(botToken)
+        botCache.set(botToken, telegramBot)
+      }
+      const telegramApi = telegramBot.api
       const visitAt = moscowDateTime(lead.appointmentSlot)
       const hoursLeft = (visitAt.getTime() - now) / 3_600_000
       await tenantContext.run(site.id, async () => {
-        if (hoursLeft <= 24 && hoursLeft > 23 && !lead.reminder24Sent) {
+        const settings = site.nicheSettings as { addressInfo?: string } | null
+        const address = settings?.addressInfo?.trim() || site.addressInfo?.trim()
+        const addressMessage = address ? `📍 Адрес студии: ${address}\n🗺 Яндекс Карты: https://yandex.ru/maps/?text=${encodeURIComponent(address)}` : null
+        if (hoursLeft <= 24 && hoursLeft > 0 && !lead.reminder24Sent) {
           const keyboard = new InlineKeyboard().text('✅ Приду', `visit:confirm:${lead.id}`).text('❌ Отменить запись', `visit:cancel:${lead.id}`)
           const claimed = await prisma.lead.updateMany({ where: { id: lead.id, reminder24Sent: false, bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, data: { reminder24Sent: true } })
           if (claimed.count) {
             const appointment = formatRussianDateTime(lead.appointmentSlot)
-            try { await retryTelegram(() => telegramApi.sendMessage(telegramChatId, `🔔 Напоминаем о визите.\n🕒 Время: ${appointment?.time ?? 'не указано'}\n📅 Дата: ${appointment?.date ?? 'не указана'}\n\nПодтвердите, пожалуйста.`, { reply_markup: keyboard })) }
+            try {
+              await retryTelegram(() => telegramApi.sendMessage(telegramChatId, `🔔 Напоминаем о визите.\n🕒 Время: ${appointment?.time ?? 'не указано'}\n📅 Дата: ${appointment?.date ?? 'не указана'}\n\nПодтвердите, пожалуйста.`, { reply_markup: keyboard }))
+              if (addressMessage) await retryTelegram(() => telegramApi.sendMessage(telegramChatId, addressMessage))
+            }
             catch (error) { await prisma.lead.updateMany({ where: { id: lead.id }, data: { reminder24Sent: false } }); throw error }
           }
-        } else if (hoursLeft <= 2 && hoursLeft > 1 && !lead.reminder2Sent) {
-          const settings = site.nicheSettings as { addressInfo?: string }
+        } else if (hoursLeft <= 2 && hoursLeft > 0 && !lead.reminder2Sent) {
           const claimed = await prisma.lead.updateMany({ where: { id: lead.id, reminder2Sent: false, bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, data: { reminder2Sent: true } })
           if (claimed.count) {
-            try { await retryTelegram(() => telegramApi.sendMessage(telegramChatId, `⏰ До визита осталось 2 часа.${settings.addressInfo ? `\n📍 ${settings.addressInfo}` : ''}`)) }
+            try {
+              await retryTelegram(() => telegramApi.sendMessage(telegramChatId, '⏰ До визита осталось 2 часа.'))
+              if (addressMessage) await retryTelegram(() => telegramApi.sendMessage(telegramChatId, addressMessage))
+            }
             catch (error) { await prisma.lead.updateMany({ where: { id: lead.id }, data: { reminder2Sent: false } }); throw error }
           }
         }

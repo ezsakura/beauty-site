@@ -1,35 +1,50 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardList, Copy,
-  FileImage, FileText, Heart, HelpCircle, LayoutDashboard, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, ShieldCheck,
+  ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Check, ChevronDown, ClipboardList, Copy,
+  FileImage, FileText, Heart, HelpCircle, Info, LayoutDashboard, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, ShieldCheck,
   Scissors, Sparkles, Star, ToggleLeft, ToggleRight, Trash2, Volume2, VolumeX, Wrench, X,
 } from 'lucide-react'
 import LandingBuilder from './LandingBuilder'
+import FinanceSection, { type FinanceExpense, type FinanceReport } from './FinanceSection'
 import SetupWizard from './SetupWizard'
 import type { LandingPageDraft } from './landingTypes'
 import { NotificationViewport, notify } from './notifications'
 
-type View = 'leads' | 'reviews' | 'projects' | 'news' | 'workTypes' | 'manicureServices' | 'clients' | 'schedule' | 'siteSettings' | 'builder'
+type View = 'leads' | 'reviews' | 'projects' | 'news' | 'workTypes' | 'manicureServices' | 'clients' | 'schedule' | 'siteSettings' | 'finance' | 'builder' | 'blockedContacts'
 type Status = 'NEW' | 'IN_WORK' | 'REJECTED' | 'COMPLETED'
 type CompletedWork = { title: string; description: string; location: string; duration: string; imageUrl: string; price?: number | null }
-type Lead = { id: string; name: string; phone: string; telegramUsername: string | null; maxUsername?: string | null; service: string; quantity: number | null; unit: string | null; estimate: number | null; appointmentSlot: string | null; message: string; status: Status; createdAt: string; totalPrice?: string | number | null; discountPercent?: number; discountReason?: string | null; promoFirstVisit?: boolean; bookingStatus?: string; completedProject: CompletedWork | null }
+type Lead = { id: string; name: string; phone: string; telegramUsername: string | null; maxUsername?: string | null; service: string; quantity: number | null; unit: string | null; estimate: number | null; appointmentSlot: string | null; durationMinutes?: number | null; message: string; status: Status; createdAt: string; totalPrice?: string | number | null; priceChangeReason?: string | null; discountPercent?: number; discountReason?: string | null; promoFirstVisit?: boolean; bookingStatus?: string; completedProject: CompletedWork | null }
 type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 type Review = { id: string; name: string; body: string; service: string | null; visitAt: string | null; rating: number; status: ReviewStatus; createdAt: string }
 type Project = { id: string; title: string; category: string; location: string; area: number | null; price?: number | null; imageUrl: string; description: string; duration: string | null; sortOrder: number; isPublished: boolean }
 type NewsPost = { id: string; title: string; summary: string; body: string; imageUrl: string | null; publishedAt: string; isPublished: boolean }
 type WorkType = { id: string; title: string; unit: string; pricePerUnit: number; sortOrder: number; enabled: boolean }
 type ManicureService = { id: string; title: string; description: string; price: number; durationMinutes: number; isAddon: boolean; sortOrder: number; enabled: boolean }
+type ManualLeadDraft = { date: string; time: string }
 type Summary = Record<Status, number> & { total: number; pendingReviews?: number }
 type ClientAlias = { name: string; count: number; latestAt: string }
 type Client = { id: string; sourceIds?: string[]; name: string; phone: string | null; telegramUsername?: string | null; maxUsername?: string | null; notes: string; totalSpent: string | number; lastVisitDate: string | null; leads: Lead[]; phoneAliases: ClientAlias[]; usernameAliases: ClientAlias[]; maxAliases?: ClientAlias[] }
 type WorkingHour = { weekday: number; openTime: string; closeTime: string; enabled: boolean }
 type BlockedSlot = { id: string; startsAt: string; endsAt: string; reason: string | null }
+type BlockedContact = { id: string; kind: 'phone' | 'telegram'; value: string; createdAt: string }
 type NotificationChannel = 'telegram' | 'max'
 type SiteSettings = { templateName: string; themeConfig: { primaryColor?: string; font?: string }; nicheSettings: { specialistTitle?: string; retentionDays?: number; slotStepMinutes?: number; currency?: string; addressInfo?: string }; telegramBotToken?: string | null; telegramAdminChatId?: string | null; maxBotToken?: string | null; maxBotUsername?: string | null; maxAdminUserId?: string | null }
 
 const statusNames: Record<Status, string> = { NEW: 'Новая', IN_WORK: 'В работе', REJECTED: 'Отклонена', COMPLETED: 'Завершена' }
 const onboardingStorageKey = 'beauty-admin-onboarding-v1'
 const leadsPageSize = 5
+function clientBlockIdentifiers(client: Client) {
+  const phones = new Set([client.phone, ...client.leads.map((lead) => lead.phone)].map((value) => {
+    const digits = (value ?? '').replace(/\D/g, '')
+    return digits.length === 10 ? `+7${digits}` : digits.length === 11 && digits.startsWith('8') ? `+7${digits.slice(1)}` : digits ? `+${digits}` : ''
+  }).filter(Boolean))
+  const usernames = new Set([client.telegramUsername, ...client.leads.map((lead) => lead.telegramUsername)].map((value) => (value ?? '').normalize('NFKC').trim().replace(/^@+/, '').toLowerCase()).filter(Boolean))
+  return [...[...phones].map((value) => ({ kind: 'phone' as const, value })), ...[...usernames].map((value) => ({ kind: 'telegram' as const, value }))]
+}
+function matchingClientBlocks(client: Client, blockedContacts: BlockedContact[]) {
+  const identifiers = new Set(clientBlockIdentifiers(client).map(({ kind, value }) => `${kind}:${value}`))
+  return blockedContacts.filter((contact) => identifiers.has(`${contact.kind}:${contact.kind === 'phone' ? contact.value.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7').replace(/^(\d{10})$/, '7$1').replace(/^/, '+') : contact.value.normalize('NFKC').trim().replace(/^@+/, '').toLowerCase()}`))
+}
 const onboardingSteps: Array<{ view: View; selector: string; title: string; description: string }> = [
   { view: 'builder', selector: '#onboarding-brand-name', title: 'Представьтесь клиентам', description: 'Укажите имя мастера или название студии. Оно появится в шапке сайта и поможет клиентам узнать вас.' },
   { view: 'manicureServices', selector: '#onboarding-services-panel', title: 'Настройте услуги', description: 'Добавьте услуги, длительность и стоимость — на их основе клиенты выбирают время записи.' },
@@ -63,6 +78,24 @@ function formatBlockedSlot(value: string) {
   return new Date(value).toLocaleString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })
 }
 
+function moscowDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+}
+
+function shiftDateKey(value: string, days: number) {
+  const date = new Date(`${value}T12:00:00+03:00`)
+  date.setDate(date.getDate() + days)
+  return moscowDateKey(date)
+}
+
+function formatDayStrip(value: string) {
+  const date = new Date(`${value}T12:00:00+03:00`)
+  return {
+    weekday: new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'Europe/Moscow' }).format(date).replace('.', ''),
+    date: new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'Europe/Moscow' }).format(date).replace('.', ''),
+  }
+}
+
 function App() {
   const [session, setSession] = useState<'checking' | 'signed' | 'guest' | 'setup' | 'passwordReset'>('checking')
   const [view, setView] = useState<View>('leads')
@@ -85,6 +118,11 @@ function App() {
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   const [workingHours, setWorkingHours] = useState<WorkingHour[]>([])
   const [blockedSlots, setBlockedSlots] = useState<BlockedSlot[]>([])
+  const [blockedContacts, setBlockedContacts] = useState<BlockedContact[]>([])
+  const [blockedContactKind, setBlockedContactKind] = useState<'phone' | 'telegram'>('phone')
+  const [blockedContactValue, setBlockedContactValue] = useState('')
+  const [blockedContactSaving, setBlockedContactSaving] = useState(false)
+  const [blockingClientId, setBlockingClientId] = useState<string | null>(null)
   const [openingBlockedSlotId, setOpeningBlockedSlotId] = useState<string | null>(null)
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null)
   const [botTokenDraft, setBotTokenDraft] = useState('')
@@ -100,6 +138,10 @@ function App() {
   const [popoverPosition, setPopoverPosition] = useState<{ top: number; left: number } | null>(null)
   const templateId = landing?.settings.templateId ?? 'manicure'
   const templateTabName = landing?.settings.brandName ?? (templateId === 'manicure' ? 'Мастер маникюра' : 'Ресницы и брови')
+  const loadFinanceReport = useCallback((month: number, year: number) => request<FinanceReport>(`/admin/finance?${new URLSearchParams({ month: String(month), year: String(year) })}`), [])
+  const loadExpenses = useCallback((month: number, year: number) => request<FinanceExpense[]>(`/admin/expenses?${new URLSearchParams({ month: String(month), year: String(year) })}`), [])
+  const createExpense = useCallback((expense: { amount: number; category: string; description: string; date: string }) => request<FinanceExpense>('/admin/expenses', { method: 'POST', body: JSON.stringify(expense) }), [])
+  const deleteExpense = useCallback((id: string) => request<void>(`/admin/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' }), [])
 
   function setNotice(message: string) {
     if (!message) return
@@ -147,9 +189,12 @@ function App() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
+  const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
   const [reviewStatusFilter, setReviewStatusFilter] = useState<ReviewStatus | 'ALL'>('PENDING')
   const [search, setSearch] = useState('')
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
+  const [manualLeadDraft, setManualLeadDraft] = useState<ManualLeadDraft | null>(null)
   const [completionLead, setCompletionLead] = useState<Lead | null>(null)
   const [projectEditor, setProjectEditor] = useState<Project | null | false>(false)
   const [newsEditor, setNewsEditor] = useState<NewsPost | null | false>(false)
@@ -291,7 +336,7 @@ function App() {
           if (incoming.length) {
             notify(incoming.length === 1 ? `Новая заявка от ${incoming[0].name}` : `Новых заявок: ${incoming.length}`, 'info')
             playNewLeadSound()
-            const params = new URLSearchParams({ page: String(page), pageSize: String(leadsPageSize) })
+            const params = new URLSearchParams({ page: String(page), pageSize: String(leadsMode === 'calendar' ? 50 : leadsPageSize) })
             if (statusFilter !== 'ALL') params.set('status', statusFilter)
             if (search.trim()) params.set('q', search.trim())
             const [counts, list] = await Promise.all([
@@ -315,15 +360,17 @@ function App() {
     void poll()
     const timer = window.setInterval(() => void poll(), 20_000)
     return () => { stopped = true; window.clearInterval(timer) }
-  }, [session, templateId, view, page, statusFilter, search, playNewLeadSound])
+  }, [session, templateId, view, page, statusFilter, search, leadsMode, playNewLeadSound])
 
   const loadData = useCallback(async () => {
     if (session !== 'signed') return
+    if (view === 'finance') return
     setBusy(true)
     setNotice('')
     try {
       if (view === 'leads') {
-        const params = new URLSearchParams({ page: String(page), pageSize: String(leadsPageSize) })
+        const pageSize = leadsMode === 'calendar' ? 50 : leadsPageSize
+        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
         if (statusFilter !== 'ALL') params.set('status', statusFilter)
         if (search.trim()) params.set('q', search.trim())
         const [result, counts] = await Promise.all([
@@ -332,7 +379,7 @@ function App() {
         ])
         setLeads(result.items)
         setTotal(result.total)
-        setPage((current) => Math.min(current, Math.max(1, Math.ceil(result.total / leadsPageSize))))
+        setPage((current) => Math.min(current, Math.max(1, Math.ceil(result.total / pageSize))))
         setSummary(counts)
         setReviewPendingCount(counts.pendingReviews ?? 0)
       } else if (view === 'projects') {
@@ -351,7 +398,12 @@ function App() {
       } else if (view === 'clients') {
         const params = new URLSearchParams()
         if (search.trim()) params.set('q', search.trim())
-        setClients(await request<Client[]>(`/admin/clients?${params}`))
+        const [clientRows, blockRows] = await Promise.all([
+          request<Client[]>(`/admin/clients?${params}`),
+          request<BlockedContact[]>('/admin/blocked-contacts'),
+        ])
+        setClients(clientRows)
+        setBlockedContacts(blockRows)
       } else if (view === 'schedule') {
         const [hours, blocks] = await Promise.all([
           request<WorkingHour[]>('/admin/working-hours'),
@@ -359,6 +411,13 @@ function App() {
         ])
         setWorkingHours(hours)
         setBlockedSlots(blocks)
+      } else if (view === 'blockedContacts') {
+        const [blockRows, clientRows] = await Promise.all([
+          request<BlockedContact[]>('/admin/blocked-contacts'),
+          request<Client[]>('/admin/clients'),
+        ])
+        setBlockedContacts(blockRows)
+        setClients(clientRows)
       } else if (view === 'siteSettings') {
         setSiteSettings(await request<SiteSettings>('/admin/site'))
       } else {
@@ -367,7 +426,7 @@ function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Ошибка загрузки данных')
     } finally { setBusy(false) }
-  }, [session, view, statusFilter, reviewStatusFilter, search, page, templateId])
+  }, [session, view, statusFilter, reviewStatusFilter, search, page, templateId, leadsMode])
 
   useEffect(() => {
     setLeads([])
@@ -557,6 +616,44 @@ function App() {
     }
   }
 
+  async function saveManualLead(payload: { name: string; phone: string; serviceIds: string[]; appointmentSlot: string; totalPrice: number; discountPercent: number; status: 'NEW' | 'IN_WORK'; message: string }) {
+    const created = await request<Lead>('/admin/leads', { method: 'POST', body: JSON.stringify(payload) })
+    const savedDate = payload.appointmentSlot.slice(0, 10)
+    setLeadsMode('calendar')
+    setCalendarDate(savedDate)
+    setStatusFilter('ALL')
+    setSearch('')
+    setPage(1)
+    setLeads((current) => [created, ...current.filter((lead) => lead.id !== created.id)])
+    setTotal((current) => current + 1)
+    setSummary((current) => ({ ...current, total: current.total + 1, [created.status]: current[created.status] + 1 }))
+    notify(`Запись для ${created.name} создана`, 'success')
+    setManualLeadDraft(null)
+    try {
+      const [result, counts] = await Promise.all([
+        request<{ items: Lead[]; total: number }>(`/admin/leads?${new URLSearchParams({ page: '1', pageSize: '50' })}`),
+        request<Summary>('/admin/summary'),
+      ])
+      setLeads(result.items)
+      setTotal(result.total)
+      setSummary(counts)
+    } catch { /* The newly created record is already shown optimistically. */ }
+  }
+
+  async function saveLeadPrice(lead: Lead, totalPrice: number, priceChangeReason: string) {
+    try {
+      const updated = await request<Lead>(`/admin/leads/${lead.id}/price`, { method: 'PATCH', body: JSON.stringify({ totalPrice, priceChangeReason }) })
+      setSelectedLead((current) => current?.id === lead.id ? { ...current, ...updated } : current)
+      setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, ...updated } : item))
+      await loadData()
+      setNotice('Стоимость заявки сохранена')
+      return true
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Не удалось сохранить стоимость')
+      return false
+    }
+  }
+
   async function moderateReview(review: Review, status: Exclude<ReviewStatus, 'PENDING'>) {
     try {
       await request(`/admin/reviews/${review.id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
@@ -650,11 +747,44 @@ function App() {
   if (session === 'setup') return <><SetupWizard onComplete={finishSetup} onCreateTelegramLink={createSetupTelegramLink} onCheckTelegram={checkSetupTelegram} /><NotificationViewport /></>
   if (session === 'guest') return <><LoginScreen username={username} password={password} setUsername={setUsername} setPassword={setPassword} onSubmit={login} onPasswordReset={() => void requestPasswordReset()} busy={busy} /><NotificationViewport /></>
 
-  const currentTitle = view === 'leads' ? 'Заявки' : view === 'reviews' ? 'Отзывы' : view === 'projects' ? templateId === 'manicure' ? 'Работы мастера' : 'Портфолио' : view === 'news' ? 'Новости' : view === 'workTypes' ? 'Типы работ' : view === 'manicureServices' ? templateId === 'brows' ? 'Услуги бровей и ресниц' : 'Услуги маникюра' : view === 'clients' ? 'Клиенты · CRM' : view === 'schedule' ? 'График работы' : view === 'siteSettings' ? 'Настройки сайта' : 'Конструктор сайта'
-  const currentCount = view === 'leads' ? total : view === 'reviews' ? reviewPendingCount : view === 'projects' ? projects.length : view === 'news' ? news.length : view === 'workTypes' ? workTypes.length : view === 'manicureServices' ? manicureServices.length : view === 'clients' ? clients.length : view === 'schedule' ? workingHours.length : landing?.sections.length ?? 0
+  async function toggleClientBlock(client: Client) {
+    const matched = matchingClientBlocks(client, blockedContacts)
+    setBlockingClientId(client.id)
+    try {
+      if (matched.length) {
+        await Promise.all(matched.map((contact) => request<void>(`/admin/blocked-contacts/${encodeURIComponent(contact.id)}`, { method: 'DELETE' })))
+        setNotice('Клиент разблокирован')
+      } else {
+        const identifiers = clientBlockIdentifiers(client)
+        if (!identifiers.length) throw new Error('У клиента не указан телефон или Telegram username')
+        const results = await Promise.allSettled(identifiers.map((identifier) => request<BlockedContact>('/admin/blocked-contacts', { method: 'POST', body: JSON.stringify(identifier) })))
+        const refreshed = await request<BlockedContact[]>('/admin/blocked-contacts')
+        setBlockedContacts(refreshed)
+        if (!matchingClientBlocks(client, refreshed).length) {
+          const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+          throw failure?.reason ?? new Error('Не удалось заблокировать контакты клиента')
+        }
+        setNotice('Клиент заблокирован. Карточка добавлена в раздел «Блокировки»')
+        return
+      }
+      setBlockedContacts(await request<BlockedContact[]>('/admin/blocked-contacts'))
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Не удалось изменить блокировку') }
+    finally { setBlockingClientId(null) }
+  }
+
+  const blockedClientEntries = clients.map((client) => ({ client, matches: matchingClientBlocks(client, blockedContacts) })).filter(({ matches }) => matches.length > 0)
+  const blockedClientContactIds = new Set(blockedClientEntries.flatMap(({ matches }) => matches.map(({ id }) => id)))
+  const standaloneBlockedContacts = blockedContacts.filter((contact) => !blockedClientContactIds.has(contact.id))
+  const currentTitle = view === 'leads' ? 'Заявки' : view === 'reviews' ? 'Отзывы' : view === 'projects' ? templateId === 'manicure' ? 'Работы мастера' : 'Портфолио' : view === 'news' ? 'Новости' : view === 'workTypes' ? 'Типы работ' : view === 'manicureServices' ? templateId === 'brows' ? 'Услуги бровей и ресниц' : 'Услуги маникюра' : view === 'clients' ? 'Клиенты · CRM' : view === 'schedule' ? 'График работы' : view === 'siteSettings' ? 'Настройки сайта' : view === 'finance' ? 'Финансы' : view === 'blockedContacts' ? 'Заблокированные контакты' : 'Конструктор сайта'
+  const currentCount = view === 'leads' ? total : view === 'reviews' ? reviewPendingCount : view === 'projects' ? projects.length : view === 'news' ? news.length : view === 'workTypes' ? workTypes.length : view === 'manicureServices' ? manicureServices.length : view === 'clients' ? clients.length : view === 'schedule' ? workingHours.length : view === 'blockedContacts' ? blockedClientEntries.length + standaloneBlockedContacts.length : view === 'finance' ? null : landing?.sections.length ?? 0
+  const weekStart = shiftDateKey(calendarDate, -(new Date(`${calendarDate}T12:00:00+03:00`).getDay() + 6) % 7)
+  const weekDays = Array.from({ length: 7 }, (_, index) => shiftDateKey(weekStart, index))
+  const calendarLeads = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === calendarDate).sort((left, right) => (left.appointmentSlot ?? '').localeCompare(right.appointmentSlot ?? ''))
+  const todayKey = moscowDateKey()
+  const currentMoscowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
   const templateName = templateTabName.toLocaleUpperCase('ru-RU')
   const TemplateIcon = templateId === 'brows' ? Sparkles : Heart
-  const allowedViews: View[] = ['leads', 'reviews', 'projects', 'manicureServices', 'clients', 'schedule', 'siteSettings', 'builder']
+  const allowedViews: View[] = ['leads', 'reviews', 'projects', 'manicureServices', 'clients', 'schedule', 'siteSettings', 'finance', 'builder', 'blockedContacts']
   return (
     <div className={`admin-shell admin-template-${templateId}`}>
       <NotificationViewport />
@@ -664,11 +794,13 @@ function App() {
         <div className="side-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
         <nav className="side-nav" aria-label="Разделы панели">
           {allowedViews.includes('leads') && <button className={view === 'leads' ? 'active' : ''} onClick={() => { setView('leads'); setMenuOpen(false) }}><ClipboardList size={18} /><span>Заявки</span><b>{summary.NEW}</b></button>}
+          {allowedViews.includes('blockedContacts') && <button className={view === 'blockedContacts' ? 'active' : ''} onClick={() => { setView('blockedContacts'); setMenuOpen(false) }}><ShieldCheck size={18} /><span>Блокировки</span></button>}
           {allowedViews.includes('reviews') && <button className={view === 'reviews' ? 'active' : ''} onClick={() => { setView('reviews'); setMenuOpen(false) }}><Star size={18} /><span>Отзывы</span>{reviewPendingCount > 0 && <b>{reviewPendingCount}</b>}</button>}
           {allowedViews.includes('projects') && <button className={view === 'projects' ? 'active' : ''} onClick={() => { setView('projects'); setMenuOpen(false) }}><FileImage size={18} /><span>Работы мастера</span></button>}
           {allowedViews.includes('manicureServices') && <button id="onboarding-services-nav" className={view === 'manicureServices' ? 'active' : ''} onClick={() => { setView('manicureServices'); setMenuOpen(false) }}><Scissors size={18} /><span>Услуги</span></button>}
           {allowedViews.includes('clients') && <button className={view === 'clients' ? 'active' : ''} onClick={() => { setView('clients'); setMenuOpen(false) }}><Heart size={18} /><span>Клиенты · CRM</span></button>}
           {allowedViews.includes('schedule') && <button id="onboarding-schedule-nav" className={view === 'schedule' ? 'active' : ''} onClick={() => { setView('schedule'); setMenuOpen(false) }}><ClipboardList size={18} /><span>График работы</span></button>}
+          {allowedViews.includes('finance') && <button className={view === 'finance' ? 'active' : ''} onClick={() => { setView('finance'); setMenuOpen(false) }}><BarChart3 size={18} /><span>Финансы</span></button>}
           {allowedViews.includes('siteSettings') && <button className={view === 'siteSettings' ? 'active' : ''} onClick={() => { setView('siteSettings'); setMenuOpen(false) }}><Wrench size={18} /><span>Настройки сайта</span></button>}
           {allowedViews.includes('news') && <button className={view === 'news' ? 'active' : ''} onClick={() => { setView('news'); setMenuOpen(false) }}><FileText size={18} /><span>Новости студии</span></button>}
           {allowedViews.includes('workTypes') && <button className={view === 'workTypes' ? 'active' : ''} onClick={() => { setView('workTypes'); setMenuOpen(false) }}><Wrench size={18} /><span>Типы работ</span></button>}
@@ -682,20 +814,59 @@ function App() {
       <main className="admin-main" id="dashboard">
         <header className="topbar"><button className="mobile-menu" aria-label="Открыть меню" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} /></button><div className="breadcrumbs">{templateTabName} <ArrowRight size={14} /> <strong>{currentTitle}</strong></div><div className="topbar-right"><span className="today-date">{new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button type="button" className="help-tour-button" onClick={startOnboarding} title="Запустить обучение панели"><HelpCircle size={16} /><span>Помощь / Обучение</span></button><button type="button" className="notification-sound-toggle" aria-pressed={soundEnabled} title={soundEnabled ? 'Выключить звук новых заявок' : 'Включить звук новых заявок'} onClick={() => { if (!soundEnabled) unlockSound(); setSoundEnabled((current) => !current) }}>{soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}<span>{soundEnabled ? 'Звук включён' : 'Звук выключен'}</span></button><span className="admin-avatar">{username.slice(0, 1).toUpperCase() || 'А'}</span></div></header>
         <div className={view === 'leads' ? 'page-content leads-page' : 'page-content'}>
-          <div className="page-heading"><div><span className="page-kicker">{view === 'leads' ? 'ОБРАЩЕНИЯ / РАБОЧИЙ СПИСОК' : view === 'reviews' ? 'ОТЗЫВЫ / МОДЕРАЦИЯ' : view === 'projects' ? 'КОНТЕНТ / ОБЪЕКТЫ' : view === 'news' ? 'КОНТЕНТ / ПУБЛИКАЦИИ' : view === 'workTypes' || view === 'manicureServices' ? 'КАТАЛОГ / УСЛУГИ' : 'НАСТРОЙКА САЙТА / СТРУКТУРА'}</span><h1>{currentTitle}<span className="heading-count">{currentCount}</span></h1></div>{(view === 'projects' || view === 'news' || view === 'workTypes' || view === 'manicureServices' || view === 'clients') && <button className="primary-button" onClick={() => view === 'projects' ? setProjectEditor(null) : view === 'news' ? setNewsEditor(null) : view === 'manicureServices' ? setManicureServiceEditor(null) : view === 'workTypes' ? setWorkTypeEditor(null) : setClientEditor(true)}><Plus size={17} />{view === 'projects' ? templateId === 'manicure' ? 'Добавить работу' : 'Добавить объект' : view === 'news' ? 'Новая новость' : view === 'manicureServices' ? 'Добавить услугу' : view === 'workTypes' ? 'Добавить тип работ' : 'Добавить клиента'}</button>}</div>
+          <div className="page-heading"><div><span className="page-kicker">{view === 'leads' ? 'ОБРАЩЕНИЯ / РАБОЧИЙ СПИСОК' : view === 'reviews' ? 'ОТЗЫВЫ / МОДЕРАЦИЯ' : view === 'projects' ? 'КОНТЕНТ / ОБЪЕКТЫ' : view === 'news' ? 'КОНТЕНТ / ПУБЛИКАЦИИ' : view === 'workTypes' || view === 'manicureServices' ? 'КАТАЛОГ / УСЛУГИ' : view === 'finance' ? 'ФИНАНСЫ / АНАЛИТИКА' : 'НАСТРОЙКА САЙТА / СТРУКТУРА'}</span><h1>{currentTitle}{currentCount !== null && <span className="heading-count">{currentCount}</span>}</h1></div>{(view === 'projects' || view === 'news' || view === 'workTypes' || view === 'manicureServices' || view === 'clients') && <button className="primary-button" onClick={() => view === 'projects' ? setProjectEditor(null) : view === 'news' ? setNewsEditor(null) : view === 'manicureServices' ? setManicureServiceEditor(null) : view === 'workTypes' ? setWorkTypeEditor(null) : setClientEditor(true)}><Plus size={17} />{view === 'projects' ? templateId === 'manicure' ? 'Добавить работу' : 'Добавить объект' : view === 'news' ? 'Новая новость' : view === 'manicureServices' ? 'Добавить услугу' : view === 'workTypes' ? 'Добавить тип работ' : 'Добавить клиента'}</button>}</div>
+          {view === 'finance' && <FinanceSection loadReport={loadFinanceReport} loadExpenses={loadExpenses} createExpense={createExpense} deleteExpense={deleteExpense} />}
           {view === 'builder' && landing && <LandingBuilder initial={landing} onSaved={async () => { await loadData(); setNotice('Настройки лендинга сохранены') }} />}
+
+          {view === 'blockedContacts' && <section className="data-section blocked-contacts-section">
+            <div className="toolbar"><div><h2>Запретить новые заявки</h2><p>Заявки с указанного телефона или Telegram username будут отклоняться автоматически.</p></div></div>
+            <form className="blocked-contact-form" onSubmit={(event) => {
+              event.preventDefault()
+              setBlockedContactSaving(true)
+              void request<BlockedContact>('/admin/blocked-contacts', { method: 'POST', body: JSON.stringify({ kind: blockedContactKind, value: blockedContactValue }) })
+                .then(async () => { setBlockedContactValue(''); setNotice('Контакт заблокирован'); setBlockedContacts(await request<BlockedContact[]>('/admin/blocked-contacts')) })
+                .catch((error) => setNotice(error instanceof Error ? error.message : 'Не удалось заблокировать контакт'))
+                .finally(() => setBlockedContactSaving(false))
+            }}>
+              <label><span>Тип контакта</span><select value={blockedContactKind} onChange={(event) => setBlockedContactKind(event.target.value as 'phone' | 'telegram')}><option value="phone">Номер телефона</option><option value="telegram">Telegram username</option></select></label>
+              <label><span>{blockedContactKind === 'phone' ? 'Номер телефона' : 'Telegram username'}</span><input required maxLength={512} value={blockedContactValue} onChange={(event) => setBlockedContactValue(event.target.value)} placeholder={blockedContactKind === 'phone' ? '+7 999 123-45-67' : '@username'} /></label>
+              <button className="primary-button" disabled={blockedContactSaving || !blockedContactValue.trim()}>{blockedContactSaving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}Заблокировать</button>
+            </form>
+            {busy ? <div className="panel-loading"><LoaderCircle className="spin" /></div> : blockedContacts.length ? <>
+              {blockedClientEntries.length > 0 && <div className="crm-client-list blocked-crm-client-list">{blockedClientEntries.map(({ client }) => <div className="blocked-crm-client" key={client.id}><ClientSummaryCard client={client} blocked onOpen={() => setSelectedClient(client)} /><button className="secondary-button" disabled={blockingClientId === client.id} onClick={() => void toggleClientBlock(client)}>{blockingClientId === client.id ? <LoaderCircle className="spin" size={15} /> : <ShieldCheck size={15} />}Разблокировать</button></div>)}</div>}
+              {standaloneBlockedContacts.length > 0 && <div className="blocked-contact-list">{standaloneBlockedContacts.map((contact) => <article className="blocked-contact-row" key={contact.id}><div><span>{contact.kind === 'phone' ? 'Телефон' : 'Telegram'}</span><strong>{contact.kind === 'telegram' ? `@${contact.value}` : contact.value}</strong><small>Добавлен {formatDate(contact.createdAt)}</small></div><button className="secondary-button" onClick={() => {
+              void request<void>(`/admin/blocked-contacts/${encodeURIComponent(contact.id)}`, { method: 'DELETE' })
+                .then(async () => { setNotice('Блокировка снята'); setBlockedContacts(await request<BlockedContact[]>('/admin/blocked-contacts')) })
+                .catch((error) => setNotice(error instanceof Error ? error.message : 'Не удалось снять блокировку'))
+            }}>Разблокировать</button></article>)}</div>}
+              {blockedClientEntries.length === 0 && standaloneBlockedContacts.length === 0 && <p className="content-empty">Заблокированных контактов пока нет</p>}
+            </> : <p className="content-empty">Заблокированных контактов пока нет</p>}
+          </section>}
 
           {view === 'leads' && <>
             <section className="summary-grid" aria-label="Сводка заявок">
-              <SummaryCard label="Всего обращений" detail="За всё время" value={summary.total} icon={<ClipboardList size={17} />} tone="neutral" />
-              <SummaryCard label="Ожидают ответа" detail="Новые заявки" value={summary.NEW} icon={<ArrowDownLeft size={17} />} tone="orange" />
-              <SummaryCard label="В работе" detail="Принятые заявки" value={summary.IN_WORK} icon={<Check size={17} />} tone="green" />
-              <SummaryCard label="Завершены" detail="Выполненные заявки" value={summary.COMPLETED} icon={<Check size={17} />} tone="neutral" />
+              <SummaryCard label="Всего обращений" detail="За всё время" value={summary.total} icon={<ClipboardList size={17} />} tone="neutral" active={statusFilter === 'ALL'} onClick={() => { setStatusFilter('ALL'); setPage(1) }} />
+              <SummaryCard label="Ожидают ответа" detail="Новые заявки" value={summary.NEW} icon={<ArrowDownLeft size={17} />} tone="orange" active={statusFilter === 'NEW'} onClick={() => { setStatusFilter('NEW'); setPage(1) }} />
+              <SummaryCard label="В работе" detail="Принятые заявки" value={summary.IN_WORK} icon={<Check size={17} />} tone="green" active={statusFilter === 'IN_WORK'} onClick={() => { setStatusFilter('IN_WORK'); setPage(1) }} />
+              <SummaryCard label="Завершены" detail="Выполненные заявки" value={summary.COMPLETED} icon={<Check size={17} />} tone="neutral" active={statusFilter === 'COMPLETED'} onClick={() => { setStatusFilter('COMPLETED'); setPage(1) }} />
             </section>
             <section className="data-section">
-              <div className="toolbar"><div><h2>Список обращений</h2><p>Заявки с сайта и записи на услуги · по {leadsPageSize} на странице</p></div><button className="icon-button" onClick={() => void loadData()} title="Обновить список"><ArrowRight size={17} /></button></div>
+              <div className="toolbar leads-toolbar"><div><h2>{leadsMode === 'calendar' ? 'Рабочий список' : 'Обращения'}</h2><p>{leadsMode === 'calendar' ? 'Записи по дням · до 50 заявок с учётом фильтров' : `Заявки с сайта и записи на услуги · по ${leadsPageSize} на странице`}</p></div><div className="leads-toolbar-actions"><button className="primary-button add-lead-button" onClick={() => setManualLeadDraft({ date: calendarDate, time: '10:00' })}><Plus size={15} /><span>Добавить запись</span></button><div className="leads-view-toggle" role="group" aria-label="Режим отображения заявок"><button className={leadsMode === 'calendar' ? 'active' : ''} onClick={() => { setPage(1); setLeadsMode('calendar') }} aria-pressed={leadsMode === 'calendar'} title="Календарь по дням"><CalendarDays size={16} /><span>Календарь</span></button><button className={leadsMode === 'list' ? 'active' : ''} onClick={() => { setPage(1); setLeadsMode('list') }} aria-pressed={leadsMode === 'list'} title="Список обращений"><ClipboardList size={16} /><span>Список</span></button></div><button className="icon-button" onClick={() => void loadData()} title="Обновить заявки"><ArrowRight size={17} /></button></div></div>
               <div className="filters"><label className="search-box"><Search size={17} /><input placeholder="Имя, телефон или комментарий" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><kbd>⌕</kbd></label><div className="filter-select"><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }} aria-label="Фильтр по статусу"><option value="ALL">Все статусы</option>{Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={16} /></div></div>
-              <div className="table-wrap"><table><thead><tr><th>КЛИЕНТ</th><th>УСЛУГА И ДЕТАЛИ</th><th>СТАТУС</th><th>ДАТА ОБРАЩЕНИЯ</th><th></th></tr></thead><tbody>
+              {leadsMode === 'calendar' && <div className="calendar-workspace">
+                <div className="calendar-date-bar"><div className="calendar-date-controls"><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, -7))} aria-label="Предыдущая неделя"><ArrowLeft size={16} /></button><button className="calendar-today-button" onClick={() => setCalendarDate(todayKey)}>Сегодня</button><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, 7))} aria-label="Следующая неделя"><ArrowRight size={16} /></button></div><label className="calendar-date-picker" aria-label="Выбрать дату"><CalendarDays size={16} /><input type="date" value={calendarDate} onChange={(event) => event.target.value && setCalendarDate(event.target.value)} /></label></div>
+                <div className="calendar-day-strip" aria-label="Дни недели">{weekDays.map((day) => { const info = formatDayStrip(day); const count = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === day).length; return <button className={`calendar-day ${count ? 'has-bookings' : ''} ${calendarDate === day ? 'active' : ''} ${day === todayKey ? 'is-today' : ''}`} key={day} onClick={() => setCalendarDate(day)} aria-pressed={calendarDate === day}><span>{info.weekday}</span><strong>{info.date}</strong><small><i />{count || '—'}</small></button> })}</div>
+                <div className="calendar-selected-heading"><div><span>{formatDayStrip(calendarDate).weekday}, {calendarDate === todayKey ? 'сегодня' : formatDayStrip(calendarDate).date}</span><strong>{calendarLeads.length} {calendarLeads.length === 1 ? 'запись' : calendarLeads.length >= 2 && calendarLeads.length <= 4 ? 'записи' : 'записей'}</strong></div>{calendarDate !== todayKey && <button onClick={() => setCalendarDate(todayKey)}>Перейти к сегодняшнему дню</button>}</div>
+                {busy ? <div className="calendar-empty"><LoaderCircle className="spin" size={22} />Загружаем расписание</div> : <div className="timeline-grid"><div className="timeline-hours">{Array.from({ length: 13 }, (_, index) => <div className="timeline-hour" key={index}><span>{String(index + 9).padStart(2, '0')}:00</span></div>)}</div><div className="timeline-track">
+                  {Array.from({ length: 13 }, (_, index) => <div className="timeline-hour-line" key={index} />)}
+                  {Array.from({ length: 24 }, (_, index) => { const minutes = index * 30; const hour = 9 + Math.floor(minutes / 60); const minute = minutes % 60; const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`; const start = minutes; const occupied = calendarLeads.some((lead) => { const leadStart = Number(lead.appointmentSlot?.slice(11, 13) ?? 9) * 60 + Number(lead.appointmentSlot?.slice(14, 16) ?? 0) - 9 * 60; return start >= leadStart && start < leadStart + Math.max(30, lead.durationMinutes ?? 60) }); return !occupied && <button type="button" className="timeline-slot-hit" key={time} style={{ top: `${minutes * 112 / 60}px` }} onClick={() => setManualLeadDraft({ date: calendarDate, time })} aria-label={`Создать запись ${time}`}><span>{time}</span><Plus size={13} /></button> })}
+                  {calendarDate === todayKey && currentMoscowTime >= '09:00' && currentMoscowTime <= '21:00' && <div className="timeline-now" style={{ top: `${((Number(currentMoscowTime.slice(0, 2)) - 9) * 60 + Number(currentMoscowTime.slice(3, 5))) * 112 / 60}px` }}><i /><span>Сейчас</span></div>}
+                  {calendarLeads.map((lead) => { const time = lead.appointmentSlot?.slice(11, 16) ?? '09:00'; const [hour, minute] = time.split(':').map(Number); const top = ((hour - 9) * 60 + minute); const duration = Math.max(30, lead.durationMinutes ?? 60); const tone = hour < 12 ? 'morning' : hour < 17 ? 'daytime' : 'evening'; const price = lead.totalPrice ?? lead.estimate; return <article className={`timeline-lead ${tone}`} key={lead.id} style={{ top: `${top * 112 / 60}px`, minHeight: `${duration * 112 / 60}px` }} onClick={() => setSelectedLead(lead)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedLead(lead) } }} aria-label={`Открыть заявку ${lead.name}, ${time}`}>
+                    <div className="timeline-lead-time"><strong>{time}</strong><span>{duration} мин.</span></div><div className="timeline-lead-main"><div className="timeline-lead-title"><strong>{lead.name}</strong><a href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`} onClick={(event) => event.stopPropagation()}>{lead.phone}</a></div><p>{lead.service}</p><div className="timeline-lead-meta"><div className="lead-status-stack"><StatusBadge status={lead.status} /><BookingStatusBadge lead={lead} /></div>{price !== null && price !== undefined && <strong className="timeline-lead-price">{new Intl.NumberFormat('ru-RU').format(Number(price))} ₽</strong>}{(lead.discountPercent ?? 0) > 0 && <span className="discount-badge">Скидка {lead.discountPercent}%</span>}</div></div><button className="delete-action" title="Удалить заявку" aria-label={`Удалить заявку от ${lead.name}`} onClick={(event) => { event.stopPropagation(); void removeLead(lead) }}><Trash2 size={15} /></button>
+                  </article> })}{!calendarLeads.length && <div className="timeline-no-bookings">На этот день записей нет</div>}
+                </div></div>}
+              </div>}
+              {leadsMode === 'list' && <><div className="table-wrap"><table><thead><tr><th>КЛИЕНТ</th><th>УСЛУГА И ДЕТАЛИ</th><th>СТАТУС</th><th>ДАТА ОБРАЩЕНИЯ</th><th></th></tr></thead><tbody>
               {busy ? <tr><td colSpan={5} className="table-state"><LoaderCircle className="spin" size={22} />Загружаем заявки</td></tr> : leads.length ? leads.map((lead) => <tr key={lead.id} onClick={() => setSelectedLead(lead)} className="clickable-row">
                 <td><strong>{lead.name}</strong><a href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`} onClick={(event) => event.stopPropagation()}>{lead.phone}</a></td>
                 <td>{lead.service}{lead.appointmentSlot ? <small className="lead-volume">Запись: {formatAppointment(lead.appointmentSlot)}</small> : null}{lead.quantity !== null && lead.unit ? <small className="lead-volume">{lead.quantity} {lead.unit}</small> : null}{lead.totalPrice !== null && lead.totalPrice !== undefined && <small className="lead-volume">Итого: {new Intl.NumberFormat('ru-RU').format(Number(lead.totalPrice))} ₽</small>}</td>
@@ -704,7 +875,7 @@ function App() {
                 <td><div className="lead-row-actions"><button className="delete-action" title="Удалить заявку" aria-label={`Удалить заявку от ${lead.name}`} onClick={(event) => { event.stopPropagation(); void removeLead(lead) }}><Trash2 size={16} /></button><ArrowUpRight size={16} /></div></td>
               </tr>) : <tr><td colSpan={5} className="empty-state"><ClipboardList size={27} /><strong>Заявок пока нет</strong><span>Новые обращения появятся здесь</span></td></tr>}
               </tbody></table></div>
-              <div className="table-footer"><span>Показано {total ? (page - 1) * leadsPageSize + 1 : 0}–{Math.min(page * leadsPageSize, total)} из {total}</span><div className="pagination"><button disabled={page <= 1 || busy} onClick={() => setPage(page - 1)} aria-label="Предыдущая страница"><ArrowLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(total / leadsPageSize))}</span><button disabled={page >= Math.ceil(total / leadsPageSize) || busy} onClick={() => setPage(page + 1)} aria-label="Следующая страница"><ArrowRight size={15} /></button></div></div>
+              <div className="table-footer"><span>Показано {total ? (page - 1) * leadsPageSize + 1 : 0}–{Math.min(page * leadsPageSize, total)} из {total}</span><div className="pagination"><button disabled={page <= 1 || busy} onClick={() => setPage(page - 1)} aria-label="Предыдущая страница"><ArrowLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(total / leadsPageSize))}</span><button disabled={page >= Math.ceil(total / leadsPageSize) || busy} onClick={() => setPage(page + 1)} aria-label="Следующая страница"><ArrowRight size={15} /></button></div></div></>}
             </section>
           </>}
 
@@ -739,9 +910,10 @@ function App() {
             const aliasCount = new Set([...client.phoneAliases, ...client.usernameAliases, ...(client.maxAliases ?? [])].map((alias) => alias.name.toLocaleLowerCase('ru-RU'))).size
             const extraNameCount = aliasCount - 1
             const extraNameWord = extraNameCount % 10 === 1 && extraNameCount % 100 !== 11 ? 'имя' : extraNameCount % 10 >= 2 && extraNameCount % 10 <= 4 && (extraNameCount % 100 < 12 || extraNameCount % 100 > 14) ? 'имени' : 'имён'
-            return <article className="crm-client-card" key={client.id} onClick={() => setSelectedClient(client)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedClient(client) } }} tabIndex={0} role="button" aria-label={`Открыть профиль клиента ${client.name}`}>
+            const clientBlocked = matchingClientBlocks(client, blockedContacts).length > 0
+            return <article className={`crm-client-card ${clientBlocked ? 'is-blocked' : ''}`} key={client.id} onClick={() => setSelectedClient(client)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedClient(client) } }} tabIndex={0} role="button" aria-label={`Открыть профиль клиента ${client.name}`}>
               <div className="crm-card-topline"><span className="crm-card-avatar">{client.name.slice(0, 1).toLocaleUpperCase('ru-RU')}</span><span className="crm-card-visits"><Heart size={13} /> {client.leads.length} {client.leads.length === 1 ? 'визит' : 'визитов'}</span></div>
-              <div className="crm-card-name-row"><h2>{client.name}</h2>{aliasCount > 1 && <span className="crm-alias-badge">+{extraNameCount} {extraNameWord}</span>}</div>
+              <div className="crm-card-name-row"><h2>{client.name}</h2>{clientBlocked && <span className="crm-blocked-badge">Заблокирован</span>}{aliasCount > 1 && <span className="crm-alias-badge">+{extraNameCount} {extraNameWord}</span>}</div>
               <div className="crm-card-contacts">{client.phone ? <a href={`tel:${client.phone.replace(/[^+\d]/g, '')}`} onClick={(event) => event.stopPropagation()}>{client.phone}</a> : <span>Телефон не указан</span>}{username && <a href={`https://t.me/${username.replace(/^@+/, '')}`} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>@{username.replace(/^@+/, '')}</a>}{maxContact && (maxContact.startsWith('@') ? <a href={`https://max.ru/${maxContact.slice(1)}`} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>{maxContact}</a> : <span>MAX {maxContact}</span>)}</div>
               <div className="crm-card-metrics"><div><small>Общий LTV</small><strong>{new Intl.NumberFormat('ru-RU').format(Number(client.totalSpent))} ₽</strong></div><div><small>Последняя запись</small><strong>{latestLead ? latestLead.appointmentSlot ? formatAppointment(latestLead.appointmentSlot) : formatDate(latestLead.createdAt) : 'Пока нет'}</strong></div></div>
               <div className="crm-card-bottom"><span>{latestLead ? statusNames[latestLead.status] : 'Новый клиент'}</span><span className="crm-open-profile">Профиль <ArrowUpRight size={15} /></span></div>
@@ -827,8 +999,9 @@ function App() {
         </div>
       </main>
 
-      {selectedLead && <LeadDetails lead={selectedLead} onClose={() => setSelectedLead(null)} onStatus={changeStatus} onComplete={() => setCompletionLead(selectedLead)} onEditCompleted={() => setCompletionLead(selectedLead)} onDelete={removeLead} />}
-      {selectedClient && <ClientDetails client={selectedClient} onClose={() => setSelectedClient(null)} onSaved={async (notes) => { try { await request(`/admin/clients/${selectedClient.id}`, { method: 'PATCH', body: JSON.stringify({ notes, clientIds: selectedClient.sourceIds ?? [selectedClient.id] }) }); setClients((current) => current.map((client) => client.id === selectedClient.id ? { ...client, notes } : client)); setSelectedClient((current) => current ? { ...current, notes } : current); setNotice('Заметки сохранены') } catch (error) { setNotice(error instanceof Error ? error.message : 'Не удалось сохранить заметки'); throw error } }} onCopy={(value) => { void navigator.clipboard.writeText(value).then(() => setNotice('Скопировано')).catch(() => setNotice('Не удалось скопировать')) }} />}
+      {selectedLead && <LeadDetails lead={selectedLead} onClose={() => setSelectedLead(null)} onStatus={changeStatus} onComplete={() => setCompletionLead(selectedLead)} onEditCompleted={() => setCompletionLead(selectedLead)} onDelete={removeLead} onSavePrice={saveLeadPrice} />}
+      {manualLeadDraft && <ManualLeadForm initial={manualLeadDraft} leads={leads} onClose={() => setManualLeadDraft(null)} onSave={saveManualLead} />}
+      {selectedClient && <ClientDetails client={selectedClient} blocked={matchingClientBlocks(selectedClient, blockedContacts).length > 0} blocking={blockingClientId === selectedClient.id} onToggleBlocked={() => void toggleClientBlock(selectedClient)} onClose={() => setSelectedClient(null)} onSaved={async (notes) => { try { await request(`/admin/clients/${selectedClient.id}`, { method: 'PATCH', body: JSON.stringify({ notes, clientIds: selectedClient.sourceIds ?? [selectedClient.id] }) }); setClients((current) => current.map((client) => client.id === selectedClient.id ? { ...client, notes } : client)); setSelectedClient((current) => current ? { ...current, notes } : current); setNotice('Заметки сохранены') } catch (error) { setNotice(error instanceof Error ? error.message : 'Не удалось сохранить заметки'); throw error } }} onCopy={(value) => { void navigator.clipboard.writeText(value).then(() => setNotice('Скопировано')).catch(() => setNotice('Не удалось скопировать')) }} />}
       {clientEditor && <ClientEditor onClose={() => setClientEditor(false)} onSaved={async () => { setClientEditor(false); await loadData(); setNotice('Клиент добавлен в CRM') }} />}
       {completionLead && <CompletionEditor lead={completionLead} templateId={templateId} editing={completionLead.status === 'COMPLETED'} onClose={() => setCompletionLead(null)} onSaved={(work) => completionLead.status === 'COMPLETED' ? saveCompletedWork(completionLead, work) : changeStatus(completionLead, 'COMPLETED', work)} />}
       {projectEditor !== false && <ProjectEditor project={projectEditor} templateId={templateId} onClose={() => setProjectEditor(false)} onSaved={async () => { setProjectEditor(false); await loadData(); setNotice(templateId === 'manicure' ? 'Работа сохранена' : templateId === 'cafe' ? 'Позиция меню сохранена' : 'Объект сохранен') }} />}
@@ -855,8 +1028,8 @@ function App() {
   )
 }
 
-function SummaryCard({ label, detail, value, icon, tone }: { label: string; detail: string; value: number; icon: React.ReactNode; tone: string }) {
-  return <article className="summary-card"><span className={`summary-icon ${tone}`}>{icon}</span><span className="summary-label">{label}</span><strong>{value}</strong><span className="summary-foot">{detail}</span></article>
+function SummaryCard({ label, detail, value, icon, tone, active, onClick }: { label: string; detail: string; value: number; icon: React.ReactNode; tone: string; active: boolean; onClick: () => void }) {
+  return <button type="button" className={`summary-card ${active ? 'active' : ''}`} onClick={onClick} aria-pressed={active}><span className={`summary-icon ${tone}`}>{icon}</span><span className="summary-label">{label}</span><strong>{value}</strong><span className="summary-foot">{detail}</span></button>
 }
 
 function StatusBadge({ status }: { status: Status }) {
@@ -870,7 +1043,23 @@ function BookingStatusBadge({ lead }: { lead: Lead }) {
   return null
 }
 
-function ClientDetails({ client, onClose, onSaved, onCopy }: { client: Client; onClose: () => void; onSaved: (notes: string) => Promise<void>; onCopy: (value: string) => void }) {
+function ClientSummaryCard({ client, blocked = false, onOpen }: { client: Client; blocked?: boolean; onOpen: () => void }) {
+  const latestLead = client.leads[0]
+  const username = client.telegramUsername || latestLead?.telegramUsername
+  const maxContact = client.maxUsername || latestLead?.maxUsername
+  const aliasCount = new Set([...client.phoneAliases, ...client.usernameAliases, ...(client.maxAliases ?? [])].map((alias) => alias.name.toLocaleLowerCase('ru-RU'))).size
+  const extraNameCount = aliasCount - 1
+  const extraNameWord = extraNameCount % 10 === 1 && extraNameCount % 100 !== 11 ? 'имя' : extraNameCount % 10 >= 2 && extraNameCount % 10 <= 4 && (extraNameCount % 100 < 12 || extraNameCount % 100 > 14) ? 'имени' : 'имён'
+  return <article className={`crm-client-card ${blocked ? 'is-blocked' : ''}`} onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }} tabIndex={0} role="button" aria-label={`Открыть профиль клиента ${client.name}`}>
+    <div className="crm-card-topline"><span className="crm-card-avatar">{client.name.slice(0, 1).toLocaleUpperCase('ru-RU')}</span><span className="crm-card-visits"><Heart size={13} /> {client.leads.length} {client.leads.length === 1 ? 'визит' : 'визитов'}</span></div>
+    <div className="crm-card-name-row"><h2>{client.name}</h2>{blocked && <span className="crm-blocked-badge">Заблокирован</span>}{aliasCount > 1 && <span className="crm-alias-badge">+{extraNameCount} {extraNameWord}</span>}</div>
+    <div className="crm-card-contacts">{client.phone ? <a href={`tel:${client.phone.replace(/[^+\d]/g, '')}`} onClick={(event) => event.stopPropagation()}>{client.phone}</a> : <span>Телефон не указан</span>}{username && <a href={`https://t.me/${username.replace(/^@+/, '')}`} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>@{username.replace(/^@+/, '')}</a>}{maxContact && (maxContact.startsWith('@') ? <a href={`https://max.ru/${maxContact.slice(1)}`} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>{maxContact}</a> : <span>MAX {maxContact}</span>)}</div>
+    <div className="crm-card-metrics"><div><small>Общий LTV</small><strong>{new Intl.NumberFormat('ru-RU').format(Number(client.totalSpent))} ₽</strong></div><div><small>Последняя запись</small><strong>{latestLead ? latestLead.appointmentSlot ? formatAppointment(latestLead.appointmentSlot) : formatDate(latestLead.createdAt) : 'Пока нет'}</strong></div></div>
+    <div className="crm-card-bottom"><span>{latestLead ? statusNames[latestLead.status] : 'Новый клиент'}</span><span className="crm-open-profile">Профиль <ArrowUpRight size={15} /></span></div>
+  </article>
+}
+
+function ClientDetails({ client, blocked, blocking, onToggleBlocked, onClose, onSaved, onCopy }: { client: Client; blocked: boolean; blocking: boolean; onToggleBlocked: () => void; onClose: () => void; onSaved: (notes: string) => Promise<void>; onCopy: (value: string) => void }) {
   const [notes, setNotes] = useState(client.notes)
   const [saving, setSaving] = useState(false)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -886,7 +1075,7 @@ function ClientDetails({ client, onClose, onSaved, onCopy }: { client: Client; o
   const phone = client.phone?.trim() ?? ''
   const saveNotes = async () => { setSaving(true); try { await onSaved(notes) } catch { /* the application reports the save error */ } finally { setSaving(false) } }
   const renderAliases = (title: string, aliases: ClientAlias[]) => <section className="crm-detail-subcard"><h3>{title}</h3>{aliases.length ? <div className="crm-alias-list">{aliases.map((alias) => <span className="crm-alias-item" key={alias.name}><strong>{alias.name}</strong><small>{alias.count} {alias.count === 1 ? 'заявка' : 'заявок'} · {formatDate(alias.latestAt)}</small></span>)}</div> : <p className="crm-muted">Совпадений по этому контакту не найдено</p>}</section>
-  return <div className="modal-backdrop crm-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="crm-detail-modal" role="dialog" aria-modal="true" aria-labelledby="crm-detail-title"><header className="crm-detail-header"><div><span className="page-kicker">КЛИЕНТСКИЙ ПРОФИЛЬ</span><h2 id="crm-detail-title">{client.name}</h2><p>{client.leads.length} {client.leads.length === 1 ? 'запись в истории' : 'записей в истории'}</p></div><button ref={closeRef} className="icon-button crm-close-button" onClick={onClose} aria-label="Закрыть профиль"><X size={18} /></button></header>
+  return <div className="modal-backdrop crm-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="crm-detail-modal" role="dialog" aria-modal="true" aria-labelledby="crm-detail-title"><header className="crm-detail-header"><div><span className="page-kicker">КЛИЕНТСКИЙ ПРОФИЛЬ</span><h2 id="crm-detail-title">{client.name}</h2><p>{client.leads.length} {client.leads.length === 1 ? 'запись в истории' : 'записей в истории'}</p></div><div className="crm-detail-header-actions"><button type="button" className={`secondary-button crm-block-action ${blocked ? 'is-blocked' : ''}`} disabled={blocking} onClick={onToggleBlocked}>{blocking ? <LoaderCircle className="spin" size={15} /> : blocked ? <Check size={15} /> : <ShieldCheck size={15} />}{blocking ? 'Сохраняем…' : blocked ? 'Разблокировать' : 'Заблокировать'}</button><button ref={closeRef} className="icon-button crm-close-button" onClick={onClose} aria-label="Закрыть профиль"><X size={18} /></button></div></header>
     <div className="crm-detail-content"><section className="crm-detail-hero"><div className="crm-detail-contact-list">{phone ? <div><span>Телефон</span><a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{phone}</a><button onClick={() => onCopy(phone)} aria-label="Скопировать телефон"><Copy size={14} /></button></div> : <div><span>Телефон</span><strong>Не указан</strong></div>}{username && <div><span>Telegram</span><a href={`https://t.me/${username.replace(/^@+/, '')}`} target="_blank" rel="noreferrer">@{username.replace(/^@+/, '')}</a><button onClick={() => onCopy(`@${username.replace(/^@+/, '')}`)} aria-label="Скопировать username"><Copy size={14} /></button></div>}{maxContact && <div><span>MAX</span>{maxContact.startsWith('@') ? <a href={`https://max.ru/${maxContact.slice(1)}`} target="_blank" rel="noreferrer">{maxContact}</a> : <strong>{maxContact}</strong>}<button onClick={() => onCopy(maxContact)} aria-label="Скопировать MAX-контакт"><Copy size={14} /></button></div>}</div><div className="crm-detail-stats"><div><small>Общий LTV</small><strong>{new Intl.NumberFormat('ru-RU').format(Number(client.totalSpent))} ₽</strong></div><div><small>Записей</small><strong>{client.leads.length}</strong></div><div><small>Последний визит</small><strong>{client.leads[0] ? client.leads[0].appointmentSlot ? formatAppointment(client.leads[0].appointmentSlot) : formatDate(client.leads[0].createdAt) : 'Пока нет'}</strong></div></div></section>
     <div className="crm-detail-grid"><div className="crm-detail-subcard crm-aliases-card"><div className="crm-section-title"><span className="crm-section-icon"><Heart size={16} /></span><h3>Связанные имена и совпадения</h3></div>{renderAliases('Другие имена с этим номером телефона', client.phoneAliases.filter((alias) => alias.name.toLocaleLowerCase('ru-RU') !== client.name.toLocaleLowerCase('ru-RU')))}{username && renderAliases(`Другие имена с @${username.replace(/^@+/, '')}`, client.usernameAliases.filter((alias) => alias.name.toLocaleLowerCase('ru-RU') !== client.name.toLocaleLowerCase('ru-RU')))}{maxContact && renderAliases(`Другие имена с MAX ${maxContact}`, client.maxAliases ?? [])}</div>
       <section className="crm-detail-subcard crm-notes-card"><div className="crm-section-title"><span className="crm-section-icon"><Pencil size={15} /></span><h3>Заметки мастера</h3></div><label className="crm-notes-field"><span className="sr-only">Заметки мастера</span><textarea rows={5} maxLength={5000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Добавьте важные детали и предпочтения клиента…" /></label><div className="crm-notes-actions"><small>{notes.length} / 5000</small><button className="primary-button" onClick={() => void saveNotes()} disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить заметки'}</button></div></section>
@@ -978,8 +1167,20 @@ function ClientEditor({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   </EditorModal>
 }
 
-function LeadDetails({ lead, onClose, onStatus, onComplete, onEditCompleted, onDelete }: { lead: Lead; onClose: () => void; onStatus: (lead: Lead, status: Status) => void; onComplete: () => void; onEditCompleted: () => void; onDelete: (lead: Lead) => void }) {
+function LeadDetails({ lead, onClose, onStatus, onComplete, onEditCompleted, onDelete, onSavePrice }: { lead: Lead; onClose: () => void; onStatus: (lead: Lead, status: Status) => void; onComplete: () => void; onEditCompleted: () => void; onDelete: (lead: Lead) => void; onSavePrice: (lead: Lead, totalPrice: number, reason: string) => Promise<boolean> }) {
   const telegram = lead.telegramUsername?.replace(/^@+/, '')
+  const [price, setPrice] = useState(String(lead.totalPrice ?? lead.estimate ?? ''))
+  const [priceReason, setPriceReason] = useState(lead.priceChangeReason ?? '')
+  const [savingPrice, setSavingPrice] = useState(false)
+  const priceChanged = Number(price) !== Number(lead.totalPrice ?? 0)
+  async function submitPrice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = Number(price)
+    if (!Number.isFinite(value) || value < 0) return notify('Введите корректную стоимость', 'error')
+    setSavingPrice(true)
+    try { if (await onSavePrice(lead, value, priceReason.trim())) setPriceReason(priceReason.trim()) }
+    finally { setSavingPrice(false) }
+  }
   return <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><aside className="lead-drawer">
     <header><button className="back-button" onClick={onClose}><ArrowLeft size={17} />К списку</button><div className="drawer-header-actions"><button className="delete-action" title="Удалить заявку" aria-label={`Удалить заявку от ${lead.name}`} onClick={() => onDelete(lead)}><Trash2 size={17} /></button><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></div></header>
     <span className="page-kicker">ОБРАЩЕНИЕ · {lead.id.slice(-7).toUpperCase()}</span><h2>{lead.name}</h2><StatusBadge status={lead.status} /><BookingStatusBadge lead={lead} />
@@ -993,9 +1194,16 @@ function LeadDetails({ lead, onClose, onStatus, onComplete, onEditCompleted, onD
       {lead.quantity !== null && lead.unit && <label>Объем<strong>{lead.quantity} {lead.unit}</strong></label>}
       {lead.estimate !== null && <label>Предварительная стоимость<strong>{new Intl.NumberFormat('ru-RU').format(lead.estimate)} ₽</strong></label>}
       {lead.totalPrice !== null && lead.totalPrice !== undefined && <label>Итоговая стоимость<strong>{new Intl.NumberFormat('ru-RU').format(Number(lead.totalPrice))} ₽</strong></label>}
+      {lead.priceChangeReason && <label>Причина изменения стоимости<p>{lead.priceChangeReason}</p></label>}
       <label>Получена<strong>{formatDate(lead.createdAt)}</strong></label>
       <label>Описание задачи<p>{lead.message || 'Клиент не оставил комментарий.'}</p></label>
     </div>
+    <form className="lead-price-form" onSubmit={(event) => void submitPrice(event)}>
+      <header className="lead-price-heading"><span className="lead-price-mark">₽</span><div><strong>Стоимость после визита</strong><small>Уточните сумму и сохраните причину изменения.</small></div></header>
+      <label className="lead-price-field"><span>Итоговая сумма</span><span className="lead-price-input-wrap"><input aria-label="Итоговая сумма" required type="number" min="0" max="99999999.99" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} /><span>₽</span></span></label>
+      <label className="lead-price-field"><span>Что повлияло на стоимость{priceChanged ? ' · обязательно' : ''}</span><textarea required={priceChanged} rows={3} maxLength={1000} value={priceReason} onChange={(event) => setPriceReason(event.target.value)} placeholder="Например: добавлен дизайн или снятие покрытия" /></label>
+      <button className="lead-price-save" type="submit" disabled={savingPrice}>{savingPrice ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{savingPrice ? 'Сохраняем…' : 'Сохранить стоимость'}</button>
+    </form>
     {lead.status === 'NEW' && <div className="drawer-actions"><span>Действия по заявке</span><button className="status-action accept" onClick={() => onStatus(lead, 'IN_WORK')}><Check size={17} />Принять в работу</button><button className="status-action reject" onClick={() => onStatus(lead, 'REJECTED')}><X size={16} />Отклонить заявку</button></div>}
     {lead.status === 'IN_WORK' && <div className="drawer-actions"><span>Заявка в работе</span><button className="status-action complete" onClick={onComplete}><Check size={17} />Завершить и опубликовать работу</button></div>}
     {lead.status === 'REJECTED' && <div className="drawer-terminal-note">Заявка отклонена и закрыта. Изменение статуса недоступно.</div>}
@@ -1166,6 +1374,130 @@ function EditorActions({ onClose, saving }: { onClose: () => void; saving: boole
 
 function EmptyContent({ title, action, onClick }: { title: string; action: string; onClick: () => void }) {
   return <div className="content-empty"><FileText size={27} /><strong>{title}</strong><button className="primary-button" onClick={onClick}><Plus size={16} />{action}</button></div>
+}
+
+function formatRussianPhone(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, 10)
+  const area = digits.slice(0, 3)
+  const prefix = digits.slice(3, 6)
+  const middle = digits.slice(6, 8)
+  const end = digits.slice(8, 10)
+  return digits ? `+7${area ? ` (${area}${area.length === 3 ? ')' : ''}` : ''}${prefix ? ` ${prefix}` : ''}${middle ? `-${middle}` : ''}${end ? `-${end}` : ''}` : ''
+}
+
+function parseRussianPhone(value: string) {
+  const digits = value.replace(/\D/g, '')
+  const hasCountryPrefix = /^\s*\+7/.test(value)
+  const nationalDigits = hasCountryPrefix || (digits.length === 11 && /^[78]/.test(digits)) ? digits.slice(1) : digits
+  return nationalDigits.slice(0, 10)
+}
+
+function ManualLeadForm({ initial, leads, onClose, onSave }: { initial: ManualLeadDraft; leads: Lead[]; onClose: () => void; onSave: (payload: { name: string; phone: string; serviceIds: string[]; appointmentSlot: string; totalPrice: number; discountPercent: number; status: 'NEW' | 'IN_WORK'; message: string }) => Promise<void> }) {
+  const [name, setName] = useState('')
+  const [phoneDigits, setPhoneDigits] = useState('')
+  const [services, setServices] = useState<ManicureService[]>([])
+  const [scheduleLeads, setScheduleLeads] = useState(leads)
+  const [primaryServiceId, setPrimaryServiceId] = useState('')
+  const [addonServiceIds, setAddonServiceIds] = useState<string[]>([])
+  const [date, setDate] = useState(initial.date)
+  const [time, setTime] = useState(initial.time)
+  const [discount, setDiscount] = useState('0')
+  const [price, setPrice] = useState('')
+  const [priceEdited, setPriceEdited] = useState(false)
+  const [status, setStatus] = useState<'NEW' | 'IN_WORK'>('IN_WORK')
+  const [message, setMessage] = useState('')
+  const [suggestions, setSuggestions] = useState<Client[]>([])
+  const [serviceError, setServiceError] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [touched, setTouched] = useState(false)
+  const requestSequence = useRef(0)
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !saving) onClose() }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [onClose, saving])
+  useEffect(() => {
+    void request<ManicureService[]>('/admin/manicure-services').then((items) => {
+      const enabled = items.filter((item) => item.enabled)
+      const primary = enabled.filter((item) => !item.isAddon)
+      setServices(enabled)
+      setPrimaryServiceId((current) => primary.some((item) => item.id === current) ? current : primary[0]?.id ?? '')
+      setAddonServiceIds((current) => current.filter((id) => enabled.some((item) => item.id === id && item.isAddon)))
+    }).catch((reason) => setServiceError(reason instanceof Error ? reason.message : 'Не удалось загрузить прайс'))
+  }, [])
+  useEffect(() => {
+    void request<{ items: Lead[] }>('/admin/leads?page=1&pageSize=50').then((result) => setScheduleLeads(result.items)).catch(() => setScheduleLeads(leads))
+  }, [date, leads])
+  const query = phoneDigits.length >= 3 ? `+7${phoneDigits}` : name.trim().length >= 3 ? name.trim() : ''
+  useEffect(() => {
+    const sequence = ++requestSequence.current
+    if (!query) { setSuggestions([]); return }
+    const timer = window.setTimeout(() => {
+      void request<Client[]>(`/admin/clients?${new URLSearchParams({ q: query })}`).then((items) => {
+        if (requestSequence.current === sequence) setSuggestions(items.slice(0, 5))
+      }).catch(() => { if (requestSequence.current === sequence) setSuggestions([]) })
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
+  const serviceIds = [primaryServiceId, ...addonServiceIds].filter(Boolean)
+  const chosen = services.filter((service) => serviceIds.includes(service.id))
+  const duration = chosen.reduce((sum, service) => sum + service.durationMinutes, 0)
+  const subtotal = chosen.reduce((sum, service) => sum + Number(service.price), 0)
+  const discountPercent = Math.max(0, Math.min(100, Number(discount) || 0))
+  const suggestedPrice = Math.round(subtotal * (1 - discountPercent / 100))
+  useEffect(() => { if (!priceEdited) setPrice(String(suggestedPrice)) }, [suggestedPrice, priceEdited])
+  const phoneValid = phoneDigits.length === 10
+  const nameValid = name.trim().length >= 2
+  const timeValid = /^(09|1\d|20):(00|30)$/.test(time)
+  const priceValid = price !== '' && Number.isFinite(Number(price)) && Number(price) >= 0
+  const startMinute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+  const overlap = scheduleLeads.some((lead) => {
+    if (lead.appointmentSlot?.slice(0, 10) !== date || lead.status === 'REJECTED' || lead.bookingStatus === 'CANCELLED') return false
+    const otherStart = Number(lead.appointmentSlot.slice(11, 13)) * 60 + Number(lead.appointmentSlot.slice(14, 16))
+    return startMinute < otherStart + Math.max(30, lead.durationMinutes ?? 60) && startMinute + Math.max(30, duration) > otherStart
+  })
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setTouched(true)
+    setError('')
+    if (!nameValid || !phoneValid || !primaryServiceId || !date || !timeValid || !priceValid) return
+    setSaving(true)
+    try {
+      await onSave({ name: name.trim(), phone: `+7${phoneDigits}`, serviceIds, appointmentSlot: `${date}T${time}`, totalPrice: Number(price), discountPercent, status, message: message.trim() })
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось создать запись') }
+    finally { setSaving(false) }
+  }
+  function chooseClient(client: Client) {
+    setName(client.name)
+    setPhoneDigits((client.phone ?? '').replace(/\D/g, '').replace(/^7/, '').replace(/^8/, '').slice(-10))
+    setSuggestions([])
+  }
+  return <div className="manual-lead-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <section className="manual-lead-panel" role="dialog" aria-modal="true" aria-labelledby="manual-lead-title">
+      <header className="manual-lead-header"><div><span className="page-kicker">НОВАЯ ЗАПИСЬ</span><h2 id="manual-lead-title">Добавить запись</h2><p>Обязательные поля отмечены <b>*</b></p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></header>
+      <form className="manual-lead-form" onSubmit={(event) => void submit(event)} noValidate>
+        <div className="manual-lead-fields">
+          <section className="manual-lead-section"><h3>Клиент</h3>
+            <label className={`manual-field ${touched && !nameValid ? 'invalid' : ''}`}><span>Имя <b>*</b></span><input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Например, Анна" autoComplete="name" />{touched && !nameValid && <small>Введите имя клиента</small>}</label>
+            <label className={`manual-field ${touched && !phoneValid ? 'invalid' : ''}`}><span>Телефон <b>*</b></span><input value={formatRussianPhone(phoneDigits)} onChange={(event) => setPhoneDigits(parseRussianPhone(event.target.value))} placeholder="+7 (___) ___-__-__" inputMode="tel" autoComplete="tel" aria-label="Телефон в формате +7" />{touched && !phoneValid && <small>Введите 10 цифр номера</small>}</label>
+            {suggestions.length > 0 && <div className="manual-client-suggestions" aria-label="Найденные клиенты">{suggestions.map((client) => <button type="button" key={client.id} onClick={() => chooseClient(client)}><strong>{client.name}</strong><span>{client.phone}</span></button>)}</div>}
+          </section>
+          <section className="manual-lead-section"><h3>Услуги и стоимость <b>*</b></h3>{serviceError ? <p className="manual-form-error">{serviceError}</p> : services.length ? <>
+            <h4 className="manual-service-group-title">Основная услуга</h4><div className="manual-service-list">{services.filter((service) => !service.isAddon).map((service) => <label key={service.id} className="manual-service-option"><input type="radio" name="manual-primary-service" required checked={primaryServiceId === service.id} onChange={() => { setPriceEdited(false); setPrimaryServiceId(service.id) }} /><span><strong>{service.title}</strong><small>{service.durationMinutes} мин.</small></span><b>{new Intl.NumberFormat('ru-RU').format(Number(service.price))} ₽</b></label>)}</div>
+            <h4 className="manual-service-group-title manual-addon-title">Дополнительные услуги</h4><div className="manual-service-list">{services.filter((service) => service.isAddon).map((service) => <label key={service.id} className="manual-service-option"><input type="checkbox" checked={addonServiceIds.includes(service.id)} onChange={(event) => { setPriceEdited(false); setAddonServiceIds((current) => event.target.checked ? [...current, service.id] : current.filter((id) => id !== service.id)) }} /><span><strong>{service.title}</strong><small>{service.durationMinutes} мин.</small></span><b>{new Intl.NumberFormat('ru-RU').format(Number(service.price))} ₽</b></label>)}</div>
+          </> : <p className="manual-muted">Загружаем услуги…</p>}{touched && !primaryServiceId && services.length > 0 && <p className="manual-form-error">Выберите основную услугу</p>}
+            <div className="manual-price-grid"><label className="manual-field"><span>Скидка, %</span><input type="number" min="0" max="100" step="1" value={discount} onChange={(event) => { setPriceEdited(false); setDiscount(event.target.value) }} /></label><label className={`manual-field ${touched && !priceValid ? 'invalid' : ''}`}><span>Итого, ₽ <b>*</b></span><input type="number" min="0" step="1" value={price} onChange={(event) => { setPriceEdited(true); setPrice(event.target.value) }} />{touched && !priceValid && <small>Укажите итоговую стоимость</small>}</label></div>
+            <div className="manual-total-row"><span>{chosen.length} {chosen.length === 1 ? 'услуга' : 'услуг'} · {duration} мин.</span><strong>{new Intl.NumberFormat('ru-RU').format(Number(price) || 0)} ₽</strong></div>
+          </section>
+          <section className="manual-lead-section"><h3>Дата и время</h3><div className="manual-date-grid"><label className={`manual-field ${touched && !date ? 'invalid' : ''}`}><span>Дата <b>*</b></span><input required type="date" value={date} onChange={(event) => setDate(event.target.value)} />{touched && !date && <small>Выберите дату</small>}</label><label className={`manual-field ${touched && !timeValid ? 'invalid' : ''}`}><span>Начало <b>*</b></span><input required type="time" min="09:00" max="20:30" step="1800" value={time} onChange={(event) => setTime(event.target.value)} />{touched && !timeValid && <small>Выберите время с шагом 30 минут, с 09:00 до 20:30</small>}</label></div>{overlap && <p className="manual-overlap-warning"><Info size={15} />Время пересекается с другой записью. Проверьте расписание.</p>}</section>
+          <section className="manual-lead-section"><h3>Статус и заметка</h3><label className="manual-field"><span>Статус</span><select value={status} onChange={(event) => setStatus(event.target.value as 'NEW' | 'IN_WORK')}><option value="IN_WORK">В работе · подтверждена</option><option value="NEW">Ожидает ответа</option></select></label><label className="manual-field"><span>Комментарий мастера</span><textarea rows={3} maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Пожелания клиента или детали визита" /></label></section>
+          {error && <p className="manual-form-error" role="alert">{error}</p>}
+        </div>
+        <footer className="manual-lead-footer"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Отмена</button><button type="submit" className="primary-button" disabled={saving || Boolean(serviceError) || !services.length}>{saving ? <><LoaderCircle size={15} className="spin" />Создаём…</> : <><Check size={15} />Создать запись</>}</button></footer>
+      </form>
+    </section>
+  </div>
 }
 
 export default App

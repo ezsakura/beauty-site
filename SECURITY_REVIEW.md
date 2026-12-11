@@ -1,15 +1,16 @@
 # Отчёт по проверке безопасности
 
-**Дата:** 30 ноября 2026 г.  
+**Дата первоначального аудита:** 30 ноября 2026 г.  
+**Дата повторной проверки:** 9 декабря 2026 г.  
 **Область:** backend Express/TypeScript и Prisma, клиент и админка React, PostgreSQL schema и migrations, Docker Compose, Nginx, Caddy, deployment script.  
 **Проверки:** ручной просмотр маршрутов и доверенных границ; поиск raw SQL, небезопасной вставки HTML и исполнения команд; `npm audit --omit=dev` для трёх приложений; production-сборки фронтендов и backend.
 
 ## Итог
 
 - Critical: 0
-- High: 1 открытая проблема в цепочке зависимостей Prisma CLI
+- High: 0 открытых проблем
 - Medium: 0 открытых проблем приложения
-- Исправлено: разделение заявок по шаблонам, подделка IP-заголовка в прокси, отсутствие ограничения частоты входа и первоначальной настройки, повторное бронирование одного времени, небезопасные production-настройки по умолчанию
+- Исправлено: разделение заявок по шаблонам, подделка IP-заголовка в прокси, отсутствие ограничения частоты входа и первоначальной настройки, повторное бронирование одного времени, небезопасные production-настройки по умолчанию и advisories цепочки Prisma CLI
 
 ## Находки
 
@@ -55,13 +56,13 @@
 
 ### SCR-005 — High advisory в зависимостях Prisma CLI
 
-- **Severity:** High (открыто, ограничено build/deploy toolchain)
+- **Severity:** High (исправлено)
 - **CWE:** CWE-674 — Uncontrolled Recursion
 - **ASVS:** V14.2.1
-- **Расположение:** `backend/package-lock.json` (`prisma@6.19.3` → `@prisma/config` → `deepmerge-ts@7.1.5`); в той же цепочке присутствует `effect@3.21.0`.
-- **Описание:** `npm audit --omit=dev` сообщает четыре high-записи: Prisma CLI/config и два пакета с advisories. [Advisory deepmerge-ts](https://github.com/advisories/GHSA-ggr8-5vv4-36mx) помечает версии ниже 8.0.0; [advisory Effect](https://github.com/Effect-TS/effect/security/advisories/GHSA-7589-6fvf-x4pw) помечает версии до 3.22.0. Эти библиотеки используются цепочкой инструментов Prisma и не вызываются API-маршрутами приложения. Автоисправление npm требует перехода с Prisma 6 на Prisma 7, что является major upgrade.
-- **Рекомендация:** планово обновить Prisma вместе с проверкой конфигурации и миграций; не подменять зафиксированные транзитивные major-версии override без проверки совместимости.
-- **Статус:** Open
+- **Расположение:** `backend/package.json`, `backend/package-lock.json` (`@prisma/config` → `deepmerge-ts` и `effect`).
+- **Описание:** исходный lock-файл использовал `deepmerge-ts@7.1.5` и `effect@3.21.0`, попадавшие под advisories. Основной major-апгрейд Prisma не потребовался: для совместимых транзитивных библиотек добавлены точечные overrides безопасных версий.
+- **Исправление:** в `backend/package.json` зафиксированы overrides `deepmerge-ts@8.0.2` и `effect@3.22.1`; lock-файл разрешает эти же версии. Повторный `npm audit --omit=dev` для backend не обнаружил уязвимостей.
+- **Статус:** Mitigated
 
 ### SCR-006 — Повторное бронирование одного времени
 
@@ -104,14 +105,14 @@
 | V7 Error Handling and Logging | Общий ответ 500, ошибки на сервере | Проверено; сервер пишет подробную ошибку в журнал |
 | V8 Data Protection | Cookie-флаги, PII в заявках | Проверено частично; TLS завершается на Caddy |
 | V12 Files and Resources | Валидация изображений и лимиты | Проверено |
-| V14 Configuration | CSP, reverse proxy, TLS, секреты | Исправлены production-проверки; CLI-only Prisma advisories открыты |
+| V14 Configuration | CSP, reverse proxy, TLS, секреты | Исправлены production-проверки; Prisma advisories закрыты через overrides |
 
 ## Проверка сборок и зависимостей
 
 - `frontend-client`: production build прошёл.
 - `frontend-admin`: production build прошёл.
 - `backend`: `prisma generate` и TypeScript build прошли.
-- `npm audit --omit=dev`: клиент и админка — 0 уязвимостей; backend — 4 high-записи в цепочке Prisma CLI. В runtime-слоях backend и seed удаляются Prisma CLI и его конфигурационные merge-зависимости; advisory остаётся только для инструментария сборки и миграции.
+- `npm audit --omit=dev`: клиент, админка и backend — по 0 уязвимостей. В backend overrides закрывают advisories `deepmerge-ts@7.1.5` и `effect@3.21.0`, разрешая `deepmerge-ts@8.0.2` и `effect@3.22.1`.
 - Миграции и цепочка заявок проверены на отдельной PostgreSQL базе с нуля; тестовая БД и тома удалены после проверки.
 
 

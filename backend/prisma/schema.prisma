@@ -41,6 +41,7 @@ model Lead {
   serviceIds String[]   @default([])
   durationMinutes Int?
   totalPrice Decimal?   @db.Decimal(10, 2)
+  priceChangeReason String?
   reminder24Sent Boolean @default(false)
   reminder2Sent Boolean @default(false)
   promoFirstVisit Boolean @default(false)
@@ -94,8 +95,10 @@ model Site {
   clients Client[]
   workingHours WorkingHour[]
   blockedSlots BlockedSlot[]
+  blockedContacts BlockedContact[]
   landingPage LandingPage?
   adminAccounts AdminAccount[]
+  expenses Expense[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -195,6 +198,16 @@ model BlockedSlot {
   @@index([siteId, startsAt, endsAt])
 }
 
+model BlockedContact {
+  id String @id @default(cuid())
+  siteId String
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  kind String
+  value String
+  createdAt DateTime @default(now())
+  @@unique([siteId, kind, value])
+}
+
 model Project {
   id          String   @id @default(cuid())
   siteId      String   @default("localhost")
@@ -283,6 +296,17 @@ model ManicureService {
   enabled     Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
 
-  @@index([enabled, sortOrder])
+model Expense {
+  id          String   @id @default(cuid())
+  siteId      String   @default("localhost")
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  amount      Decimal  @db.Decimal(12, 2)
+  category    String
+  description String   @default("")
+  date        DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([siteId, date])
 }

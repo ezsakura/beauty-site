@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 
 export const tenantContext = new AsyncLocalStorage<string | undefined>()
 const base = new PrismaClient()
-const tenantModels = new Set(['Lead', 'Project', 'NewsPost', 'Review', 'TelegramReviewState', 'WorkType', 'ManicureService', 'Service', 'Client', 'WorkingHour', 'BlockedSlot', 'LandingPage', 'AdminAccount'])
+const tenantModels = new Set(['Lead', 'Project', 'NewsPost', 'Review', 'TelegramReviewState', 'WorkType', 'ManicureService', 'Service', 'Client', 'WorkingHour', 'BlockedSlot', 'BlockedContact', 'LandingPage', 'AdminAccount', 'Expense'])
 export const prisma = base.$extends({
   query: { $allModels: { async $allOperations({ model, operation, args, query }) {
     const siteId = tenantContext.getStore()
