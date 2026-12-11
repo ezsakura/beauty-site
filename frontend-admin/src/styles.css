@@ -542,9 +542,10 @@ td:last-child { width: 34px; color: #99a099; }
 .builder-section-heading h2 span { display: inline-block; margin-left: 5px; padding: 3px 6px; border-radius: 3px; color: #6a756c; background: #edf1ec; font: 600 10px 'DM Sans', sans-serif; vertical-align: middle; }
 .builder-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 17px; }
 .builder-settings-grid label, .builder-editor-grid label, .builder-wide-field, .builder-image-field > label, .builder-add-section > label, .builder-item-fields label { display: grid; gap: 6px; color: #6b756d; font-size: 10px; font-weight: 600; }
-.builder-settings-grid input, .builder-editor-grid input, .builder-wide-field textarea, .builder-wide-field input, .builder-image-field input, .builder-add-section select, .builder-item-fields input { width: 100%; min-width: 0; min-height: 37px; padding: 8px 10px; border: 1px solid #e0e5de; border-radius: 3px; outline: 0; color: #303932; background: #fff; font-size: 11px; }
+.builder-settings-grid input, .builder-settings-grid textarea, .builder-editor-grid input, .builder-wide-field textarea, .builder-wide-field input, .builder-image-field input, .builder-add-section select, .builder-item-fields input { width: 100%; min-width: 0; min-height: 37px; padding: 8px 10px; border: 1px solid #e0e5de; border-radius: 3px; outline: 0; color: #303932; background: #fff; font: inherit; font-size: 11px; }
+.builder-settings-grid textarea { resize: vertical; }
 .builder-settings-grid .builder-color-input { min-height: 37px; padding: 4px; cursor: pointer; }
-.builder-settings-grid input:focus, .builder-editor-grid input:focus, .builder-wide-field textarea:focus, .builder-wide-field input:focus, .builder-image-field input:focus, .builder-add-section select:focus, .builder-item-fields input:focus { border-color: #70917a; box-shadow: 0 0 0 2px #e9f1e9; }
+.builder-settings-grid input:focus, .builder-settings-grid textarea:focus, .builder-editor-grid input:focus, .builder-wide-field textarea:focus, .builder-wide-field input:focus, .builder-image-field input:focus, .builder-add-section select:focus, .builder-item-fields input:focus { border-color: #70917a; box-shadow: 0 0 0 2px #e9f1e9; }
 .builder-blocks-heading { margin-top: 5px; }
 .builder-block-list { display: grid; gap: 8px; }
 .builder-block { overflow: hidden; transition: border-color .2s ease, opacity .2s ease, box-shadow .2s ease; }
@@ -783,7 +784,7 @@ td:last-child { width: 34px; color: #99a099; }
 @media (max-width: 560px) { .crm-client-list { grid-template-columns: minmax(0, 1fr); } .crm-client-summary { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 14px; } .crm-client-summary strong, .crm-client-summary > span:not(.crm-client-history-count), .crm-client-summary small, .crm-client-history-count { grid-column: 1; grid-row: auto; } .crm-client-fields { padding: 0 14px 14px; } }
 
 /* CRM client cards and their focused detail view. */
-.crm-client-list { grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; margin-top: 18px; }
+.crm-client-list { grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; padding-top: 18px; }
 .crm-client-card { min-width: 0; min-height: 236px; display: flex; flex-direction: column; padding: clamp(16px, 1.4vw, 20px); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 5px 18px rgba(71, 51, 59, .045); cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .crm-client-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--orange), var(--line) 55%); box-shadow: 0 12px 28px rgba(71, 51, 59, .1); }
 .crm-client-card:focus-visible { outline: 3px solid color-mix(in srgb, var(--orange), white 45%); outline-offset: 3px; }
