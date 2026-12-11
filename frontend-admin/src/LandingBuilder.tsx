@@ -162,7 +162,7 @@ export default function LandingBuilder({ initial, onSaved }: { initial: LandingP
       <div className="builder-settings-grid">
         <label>{draft.settings.templateId === 'manicure' ? 'Имя специалиста' : 'Название компании'}<input id="onboarding-brand-name" value={draft.settings.brandName} maxLength={80} onChange={(event) => updateSettings('brandName', event.target.value)} /></label>
         <label>{draft.settings.templateId === 'manicure' ? 'Профессия и специализация' : 'Подпись бренда'}<input value={draft.settings.tagline} maxLength={120} onChange={(event) => updateSettings('tagline', event.target.value)} /></label>
-        <label>{draft.settings.templateId === 'manicure' ? 'Адрес студии' : 'Город и регион'}<input value={draft.settings.city} maxLength={150} onChange={(event) => updateSettings('city', event.target.value)} /></label>
+        <label>{draft.settings.templateId === 'manicure' ? 'Адрес и инструкция' : 'Город, адрес и инструкция'}<textarea rows={3} value={draft.settings.city} maxLength={2000} onChange={(event) => updateSettings('city', event.target.value)} /></label>
         <label>Телефон<input type="tel" value={draft.settings.phone} maxLength={32} onChange={(event) => updateSettings('phone', event.target.value)} /></label>
         <label>Ссылка на Telegram<input type="url" value={draft.settings.telegramUrl} maxLength={200} onChange={(event) => updateSettings('telegramUrl', event.target.value)} placeholder="https://t.me/ваш_аккаунт" /></label>
         {draft.settings.templateId === 'manicure' && <>

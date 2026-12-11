@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Check, ChevronDown, ClipboardList, Copy,
-  FileImage, FileText, Heart, HelpCircle, Info, LayoutDashboard, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, ShieldCheck,
+  AlertTriangle, FileImage, FileText, Heart, HelpCircle, Info, LayoutDashboard, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, ShieldCheck,
   Scissors, Sparkles, Star, ToggleLeft, ToggleRight, Trash2, Volume2, VolumeX, Wrench, X,
 } from 'lucide-react'
 import LandingBuilder from './LandingBuilder'
@@ -125,6 +125,7 @@ function App() {
   const [blockingClientId, setBlockingClientId] = useState<string | null>(null)
   const [openingBlockedSlotId, setOpeningBlockedSlotId] = useState<string | null>(null)
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null)
+  const [siteSettingsWarningOpen, setSiteSettingsWarningOpen] = useState(false)
   const [botTokenDraft, setBotTokenDraft] = useState('')
   const [maxBotTokenDraft, setMaxBotTokenDraft] = useState('')
   const [connectionModal, setConnectionModal] = useState<{ channel: NotificationChannel; url: string; expiresAt: string } | null>(null)
@@ -191,6 +192,10 @@ function App() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
   const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
+  const [calendarIsDragging, setCalendarIsDragging] = useState(false)
+  const calendarStripRef = useRef<HTMLDivElement | null>(null)
+  const calendarDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; dragging: boolean } | null>(null)
+  const suppressCalendarClickRef = useRef(false)
   const [reviewStatusFilter, setReviewStatusFilter] = useState<ReviewStatus | 'ALL'>('PENDING')
   const [search, setSearch] = useState('')
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
@@ -221,7 +226,9 @@ function App() {
   }, [session])
 
   useEffect(() => {
-    if (session === 'signed' && window.localStorage.getItem(onboardingStorageKey) !== 'completed') setOnboardingStep(0)
+    if (session !== 'signed' || window.localStorage.getItem(onboardingStorageKey)) return
+    window.localStorage.setItem(onboardingStorageKey, 'shown')
+    setOnboardingStep(0)
   }, [session])
 
   useEffect(() => {
@@ -438,6 +445,11 @@ function App() {
   }, [templateId])
 
   useEffect(() => { void loadData() }, [loadData])
+
+  useEffect(() => {
+    const selectedDay = calendarStripRef.current?.querySelector<HTMLElement>(`[data-calendar-day="${calendarDate}"]`)
+    selectedDay?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+  }, [calendarDate])
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -778,16 +790,18 @@ function App() {
   const currentTitle = view === 'leads' ? 'Заявки' : view === 'reviews' ? 'Отзывы' : view === 'projects' ? templateId === 'manicure' ? 'Работы мастера' : 'Портфолио' : view === 'news' ? 'Новости' : view === 'workTypes' ? 'Типы работ' : view === 'manicureServices' ? templateId === 'brows' ? 'Услуги бровей и ресниц' : 'Услуги маникюра' : view === 'clients' ? 'Клиенты · CRM' : view === 'schedule' ? 'График работы' : view === 'siteSettings' ? 'Настройки сайта' : view === 'finance' ? 'Финансы' : view === 'blockedContacts' ? 'Заблокированные контакты' : 'Конструктор сайта'
   const currentCount = view === 'leads' ? total : view === 'reviews' ? reviewPendingCount : view === 'projects' ? projects.length : view === 'news' ? news.length : view === 'workTypes' ? workTypes.length : view === 'manicureServices' ? manicureServices.length : view === 'clients' ? clients.length : view === 'schedule' ? workingHours.length : view === 'blockedContacts' ? blockedClientEntries.length + standaloneBlockedContacts.length : view === 'finance' ? null : landing?.sections.length ?? 0
   const weekStart = shiftDateKey(calendarDate, -(new Date(`${calendarDate}T12:00:00+03:00`).getDay() + 6) % 7)
-  const weekDays = Array.from({ length: 7 }, (_, index) => shiftDateKey(weekStart, index))
+  const calendarStripDays = Array.from({ length: 84 }, (_, index) => shiftDateKey(weekStart, index - 28))
   const calendarLeads = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === calendarDate).sort((left, right) => (left.appointmentSlot ?? '').localeCompare(right.appointmentSlot ?? ''))
   const todayKey = moscowDateKey()
   const currentMoscowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
   const templateName = templateTabName.toLocaleUpperCase('ru-RU')
   const TemplateIcon = templateId === 'brows' ? Sparkles : Heart
-  const allowedViews: View[] = ['leads', 'reviews', 'projects', 'manicureServices', 'clients', 'schedule', 'siteSettings', 'finance', 'builder', 'blockedContacts']
+  const allowedViews: View[] = ['leads', 'reviews', 'projects', 'manicureServices', 'clients', 'schedule', 'finance', 'builder', 'blockedContacts', 'siteSettings']
+
   return (
     <div className={`admin-shell admin-template-${templateId}`}>
       <NotificationViewport />
+      {siteSettingsWarningOpen && <div className="modal-backdrop site-settings-warning-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSiteSettingsWarningOpen(false) }}><section className="site-settings-warning" role="dialog" aria-modal="true" aria-labelledby="site-settings-warning-title" aria-describedby="site-settings-warning-description"><div className="site-settings-warning-icon"><AlertTriangle size={21} /></div><span className="page-kicker">ВАЖНЫЕ ПАРАМЕТРЫ</span><h2 id="site-settings-warning-title">Проверьте значения перед изменением</h2><p id="site-settings-warning-description">Настройки влияют на работу сайта и уведомлений.</p><ul><li>Токены Telegram и MAX чувствительны к регистру. Пробел или изменённый символ может нарушить отправку уведомлений.</li><li>Интервал слотов влияет на доступное время записи, а адрес и инструкция отображаются клиентам.</li><li>После изменений проверьте данные и нажмите «Сохранить настройки».</li></ul><div className="site-settings-warning-actions"><button className="secondary-button" onClick={() => setSiteSettingsWarningOpen(false)}>Назад</button><button className="primary-button" onClick={() => { setSiteSettingsWarningOpen(false); setView('siteSettings') }}>Понимаю, открыть настройки</button></div></section></div>}
       {connectionModal && <div className="modal-backdrop telegram-connect-backdrop" role="presentation"><section className="editor-modal" role="dialog" aria-modal="true" aria-labelledby="notification-connect-title"><header><div><span className="page-kicker">ПОСЛЕДНИЙ ШАГ</span><h2 id="notification-connect-title">Подключите {connectionModal.channel === 'telegram' ? 'Telegram' : 'MAX'}</h2></div></header><p>Откройте бота и нажмите «Старт». После подтверждения статус канала обновится автоматически.</p><div className="editor-actions"><button className="secondary-button" onClick={() => setConnectionModal(null)}>Позже</button><a className="primary-button" href={connectionModal.url} target="_blank" rel="noopener noreferrer" onClick={() => beginChannelConnection(connectionModal.channel, connectionModal.expiresAt)}>Открыть бота <ArrowUpRight size={16} /></a></div></section></div>}
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <a className="admin-brand" href="#dashboard"><span className="brand-symbol"><TemplateIcon size={20} /></span><span>{templateName}<small>ПАНЕЛЬ УПРАВЛЕНИЯ</small></span></a>
@@ -801,10 +815,10 @@ function App() {
           {allowedViews.includes('clients') && <button className={view === 'clients' ? 'active' : ''} onClick={() => { setView('clients'); setMenuOpen(false) }}><Heart size={18} /><span>Клиенты · CRM</span></button>}
           {allowedViews.includes('schedule') && <button id="onboarding-schedule-nav" className={view === 'schedule' ? 'active' : ''} onClick={() => { setView('schedule'); setMenuOpen(false) }}><ClipboardList size={18} /><span>График работы</span></button>}
           {allowedViews.includes('finance') && <button className={view === 'finance' ? 'active' : ''} onClick={() => { setView('finance'); setMenuOpen(false) }}><BarChart3 size={18} /><span>Финансы</span></button>}
-          {allowedViews.includes('siteSettings') && <button className={view === 'siteSettings' ? 'active' : ''} onClick={() => { setView('siteSettings'); setMenuOpen(false) }}><Wrench size={18} /><span>Настройки сайта</span></button>}
           {allowedViews.includes('news') && <button className={view === 'news' ? 'active' : ''} onClick={() => { setView('news'); setMenuOpen(false) }}><FileText size={18} /><span>Новости студии</span></button>}
           {allowedViews.includes('workTypes') && <button className={view === 'workTypes' ? 'active' : ''} onClick={() => { setView('workTypes'); setMenuOpen(false) }}><Wrench size={18} /><span>Типы работ</span></button>}
           {allowedViews.includes('builder') && <button className={view === 'builder' ? 'active' : ''} onClick={() => { setView('builder'); setMenuOpen(false) }}><LayoutDashboard size={18} /><span>Разделы сайта</span></button>}
+          {allowedViews.includes('siteSettings') && <button className={view === 'siteSettings' ? 'active' : ''} onClick={() => { setSiteSettingsWarningOpen(true); setMenuOpen(false) }}><Wrench size={18} /><span>Настройки сайта</span></button>}
         </nav>
         <div className="sidebar-bottom"><span className="online-indicator" /><div><strong>Система работает</strong><small>Данные хранятся в PostgreSQL</small></div></div>
         <button className="reset-button" disabled={busy} onClick={() => void resetSite()}><Trash2 size={16} />Сбросить данные сайта</button>
@@ -829,8 +843,8 @@ function App() {
                 .finally(() => setBlockedContactSaving(false))
             }}>
               <label><span>Тип контакта</span><select value={blockedContactKind} onChange={(event) => setBlockedContactKind(event.target.value as 'phone' | 'telegram')}><option value="phone">Номер телефона</option><option value="telegram">Telegram username</option></select></label>
-              <label><span>{blockedContactKind === 'phone' ? 'Номер телефона' : 'Telegram username'}</span><input required maxLength={512} value={blockedContactValue} onChange={(event) => setBlockedContactValue(event.target.value)} placeholder={blockedContactKind === 'phone' ? '+7 999 123-45-67' : '@username'} /></label>
-              <button className="primary-button" disabled={blockedContactSaving || !blockedContactValue.trim()}>{blockedContactSaving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}Заблокировать</button>
+              <label><span>{blockedContactKind === 'phone' ? 'Номер телефона' : 'Telegram username'}</span><input required type={blockedContactKind === 'phone' ? 'tel' : 'text'} inputMode={blockedContactKind === 'phone' ? 'tel' : undefined} autoComplete={blockedContactKind === 'phone' ? 'tel' : undefined} maxLength={blockedContactKind === 'phone' ? 18 : 512} value={blockedContactValue} onChange={(event) => setBlockedContactValue(blockedContactKind === 'phone' ? formatRussianPhone(parseRussianPhone(event.target.value)) : event.target.value)} placeholder={blockedContactKind === 'phone' ? '+7 (___) ___-__-__' : '@username'} /></label>
+              <button className="primary-button" disabled={blockedContactSaving || (blockedContactKind === 'phone' ? parseRussianPhone(blockedContactValue).length !== 10 : !blockedContactValue.trim())}>{blockedContactSaving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}Заблокировать</button>
             </form>
             {busy ? <div className="panel-loading"><LoaderCircle className="spin" /></div> : blockedContacts.length ? <>
               {blockedClientEntries.length > 0 && <div className="crm-client-list blocked-crm-client-list">{blockedClientEntries.map(({ client }) => <div className="blocked-crm-client" key={client.id}><ClientSummaryCard client={client} blocked onOpen={() => setSelectedClient(client)} /><button className="secondary-button" disabled={blockingClientId === client.id} onClick={() => void toggleClientBlock(client)}>{blockingClientId === client.id ? <LoaderCircle className="spin" size={15} /> : <ShieldCheck size={15} />}Разблокировать</button></div>)}</div>}
@@ -855,7 +869,40 @@ function App() {
               <div className="filters"><label className="search-box"><Search size={17} /><input placeholder="Имя, телефон или комментарий" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><kbd>⌕</kbd></label><div className="filter-select"><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }} aria-label="Фильтр по статусу"><option value="ALL">Все статусы</option>{Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={16} /></div></div>
               {leadsMode === 'calendar' && <div className="calendar-workspace">
                 <div className="calendar-date-bar"><div className="calendar-date-controls"><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, -7))} aria-label="Предыдущая неделя"><ArrowLeft size={16} /></button><button className="calendar-today-button" onClick={() => setCalendarDate(todayKey)}>Сегодня</button><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, 7))} aria-label="Следующая неделя"><ArrowRight size={16} /></button></div><label className="calendar-date-picker" aria-label="Выбрать дату"><CalendarDays size={16} /><input type="date" value={calendarDate} onChange={(event) => event.target.value && setCalendarDate(event.target.value)} /></label></div>
-                <div className="calendar-day-strip" aria-label="Дни недели">{weekDays.map((day) => { const info = formatDayStrip(day); const count = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === day).length; return <button className={`calendar-day ${count ? 'has-bookings' : ''} ${calendarDate === day ? 'active' : ''} ${day === todayKey ? 'is-today' : ''}`} key={day} onClick={() => setCalendarDate(day)} aria-pressed={calendarDate === day}><span>{info.weekday}</span><strong>{info.date}</strong><small><i />{count || '—'}</small></button> })}</div>
+                <div
+                  ref={calendarStripRef}
+                  className={`calendar-day-strip ${calendarIsDragging ? 'is-dragging' : ''}`}
+                  aria-label="Календарь по дням. Перетащите полосу и нажмите на нужную дату"
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return
+                    calendarDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft, dragging: false }
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = calendarDragRef.current
+                    if (!drag || drag.pointerId !== event.pointerId) return
+                    const deltaX = event.clientX - drag.startX
+                    if (!drag.dragging && Math.abs(deltaX) > 8) {
+                      drag.dragging = true
+                      setCalendarIsDragging(true)
+                    }
+                    if (drag.dragging) {
+                      event.currentTarget.scrollLeft = drag.startScrollLeft - deltaX
+                      event.preventDefault()
+                    }
+                  }}
+                  onPointerUp={(event) => {
+                    const drag = calendarDragRef.current
+                    if (!drag || drag.pointerId !== event.pointerId) return
+                    if (drag.dragging) {
+                      suppressCalendarClickRef.current = true
+                      window.setTimeout(() => { suppressCalendarClickRef.current = false }, 0)
+                    }
+                    calendarDragRef.current = null
+                    setCalendarIsDragging(false)
+                  }}
+                  onPointerCancel={() => { calendarDragRef.current = null; setCalendarIsDragging(false) }}
+                >{calendarStripDays.map((day) => { const info = formatDayStrip(day); const count = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === day).length; return <button data-calendar-day={day} className={`calendar-day ${count ? 'has-bookings' : ''} ${calendarDate === day ? 'active' : ''} ${day === todayKey ? 'is-today' : ''}`} key={day} onClick={() => { if (!suppressCalendarClickRef.current) setCalendarDate(day) }} aria-pressed={calendarDate === day}><span>{info.weekday}</span><strong>{info.date}</strong><small><i />{count || '—'}</small></button> })}</div>
                 <div className="calendar-selected-heading"><div><span>{formatDayStrip(calendarDate).weekday}, {calendarDate === todayKey ? 'сегодня' : formatDayStrip(calendarDate).date}</span><strong>{calendarLeads.length} {calendarLeads.length === 1 ? 'запись' : calendarLeads.length >= 2 && calendarLeads.length <= 4 ? 'записи' : 'записей'}</strong></div>{calendarDate !== todayKey && <button onClick={() => setCalendarDate(todayKey)}>Перейти к сегодняшнему дню</button>}</div>
                 {busy ? <div className="calendar-empty"><LoaderCircle className="spin" size={22} />Загружаем расписание</div> : <div className="timeline-grid"><div className="timeline-hours">{Array.from({ length: 13 }, (_, index) => <div className="timeline-hour" key={index}><span>{String(index + 9).padStart(2, '0')}:00</span></div>)}</div><div className="timeline-track">
                   {Array.from({ length: 13 }, (_, index) => <div className="timeline-hour-line" key={index} />)}
@@ -931,7 +978,8 @@ function App() {
               </article>)}</div>
               <button className="primary-button schedule-save" onClick={() => void request('/admin/working-hours', { method: 'PUT', body: JSON.stringify(workingHours) }).then(() => setNotice('График сохранён')).catch((error) => setNotice(error.message))}>Сохранить график</button>
             </div>
-            <form className="worktype-row schedule-block-form" onSubmit={(event) => {
+            <section className="schedule-blocks-panel" aria-label="Управление закрытыми интервалами">
+            <form className="schedule-block-form" onSubmit={(event) => {
               event.preventDefault()
               const form = event.currentTarget
               const data = new FormData(form)
@@ -945,25 +993,26 @@ function App() {
                 })
                 .catch((error) => setNotice(error.message))
             }}>
-              <h2>Заблокировать время</h2>
+              <div className="schedule-block-heading"><span className="schedule-eyebrow">РАСПИСАНИЕ</span><h2>Закрыть интервал</h2><p>Укажите время, когда записи недоступны</p></div>
               <label>Начало<input name="startsAt" type="datetime-local" required /></label>
               <label>Окончание<input name="endsAt" type="datetime-local" required /></label>
-              <label>Причина<input name="reason" maxLength={200} /></label>
-              <button className="primary-button">Закрыть интервал</button>
+              <label className="schedule-block-reason">Причина<input name="reason" maxLength={200} placeholder="Например, личные дела" /></label>
+              <button className="primary-button"><X size={15} />Закрыть интервал</button>
             </form>
-          </section>}
-          {view === 'schedule' && <section className="worktype-list blocked-slot-list" aria-label="Заблокированные интервалы">
-            <div className="toolbar"><div><h2>Закрытые интервалы</h2><p>Будущие и текущие блокировки расписания</p></div><button className="icon-button" onClick={() => void loadData()} title="Обновить интервалы"><ArrowRight size={17} /></button></div>
-            {blockedSlots.length ? blockedSlots.map((block) => <article className="worktype-row" key={block.id}>
-              <div><h3>{formatBlockedSlot(block.startsAt)} — {formatBlockedSlot(block.endsAt)}</h3><p>{block.reason?.trim() || 'Причина не указана'}</p></div>
+            <div className="blocked-slot-list" aria-label="Закрытые интервалы">
+            <div className="blocked-slot-heading"><div><span className="schedule-eyebrow">УПРАВЛЕНИЕ ДОСТУПНОСТЬЮ</span><h2>Закрытые интервалы</h2><p>{blockedSlots.length ? `Активных блокировок: ${blockedSlots.length}` : 'Будущие и текущие блокировки'}</p></div><button className="icon-button" onClick={() => void loadData()} title="Обновить интервалы"><ArrowRight size={17} /></button></div>
+            {blockedSlots.length ? <div className="blocked-slot-items">{blockedSlots.map((block) => <article className="blocked-slot-item" key={block.id}>
+              <div className="blocked-slot-copy"><h3>{formatBlockedSlot(block.startsAt)} <span>—</span> {formatBlockedSlot(block.endsAt)}</h3><p>{block.reason?.trim() || 'Причина не указана'}</p></div>
               <button className="secondary-button" disabled={openingBlockedSlotId === block.id} onClick={() => {
                 setOpeningBlockedSlotId(block.id)
                 void request<void>(`/admin/blocked-slots/${encodeURIComponent(block.id)}`, { method: 'DELETE' })
                   .then(() => { setBlockedSlots((items) => items.filter((item) => item.id !== block.id)); setNotice('Интервал открыт') })
                   .catch((error) => setNotice(error instanceof Error ? error.message : 'Не удалось открыть интервал'))
                   .finally(() => setOpeningBlockedSlotId(null))
-              }}>{openingBlockedSlotId === block.id ? 'Открываем…' : <><Trash2 size={15} />Открыть интервал</>}</button>
-            </article>) : <p className="content-empty">Активных блокировок нет</p>}
+              }}>{openingBlockedSlotId === block.id ? 'Открываем…' : <><Trash2 size={15} />Открыть</>}</button>
+            </article>)}</div> : <p className="blocked-slot-empty">Активных блокировок пока нет</p>}
+            </div>
+            </section>
           </section>}
           {view === 'siteSettings' && siteSettings && <section className="worktype-list"><article className="worktype-row site-settings-card"><div className="site-settings-fields">
             <h2>Шаблон и оформление</h2>

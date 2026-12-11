@@ -569,7 +569,7 @@ app.get('/api/admin/site', requireAdmin, async (_request, response, next) => {
   } catch (error) { next(error) }
 })
 app.patch('/api/admin/site', requireAdmin, requireSameOrigin, async (request, response, next) => {
-  const body = z.object({ templateName: z.enum(['manicure', 'brows']).optional(), themeConfig: z.record(z.string(), z.unknown()).optional(), telegramBotToken: z.string().trim().max(200).optional(), maxBotToken: z.string().trim().max(500).optional(), nicheSettings: z.object({ specialistTitle: z.string().max(100).optional(), retentionDays: z.number().int().min(1).max(365).optional(), slotStepMinutes: z.number().int().min(5).max(120).optional(), currency: z.string().max(12).optional(), addressInfo: z.string().max(2000).optional() }).optional() }).strict().safeParse(request.body)
+  const body = z.object({ templateName: z.enum(['manicure', 'brows']).optional(), themeConfig: z.record(z.string(), z.unknown()).optional(), telegramBotToken: z.string().trim().max(200).optional(), maxBotToken: z.string().trim().max(500).optional(), nicheSettings: z.object({ specialistTitle: z.string().max(100).optional(), retentionDays: z.number().int().min(1).max(365).optional(), slotStepMinutes: z.number().int().min(5).max(120).optional(), currency: z.string().max(12).optional(), addressInfo: z.string().trim().max(2000).optional() }).optional() }).strict().safeParse(request.body)
   if (!body.success) return response.status(400).json({ error: 'Проверьте настройки сайта' })
   try {
     const siteId = tenantContext.getStore()!
@@ -579,7 +579,14 @@ app.patch('/api/admin/site', requireAdmin, requireSameOrigin, async (request, re
     const maxBot = body.data.maxBotToken ? await validateMaxBotToken(body.data.maxBotToken) : null
     const telegramBotUsername = body.data.telegramBotToken ? await validateTelegramBotToken(body.data.telegramBotToken) : undefined
     if (body.data.maxBotToken) await registerMaxWebhook(body.data.maxBotToken)
-    const site = await prisma.site.update({ where: { id: siteId }, data: { ...body.data, ...(body.data.telegramBotToken !== undefined ? { telegramBotToken: body.data.telegramBotToken || null, telegramLinkToken: null, telegramLinkExpiresAt: null } : {}), ...(body.data.maxBotToken !== undefined ? { maxBotToken: body.data.maxBotToken || null, maxBotUsername: maxBot?.username ?? null, maxAdminUserId: null, maxLinkToken: null, maxLinkExpiresAt: null } : {}), themeConfig: body.data.themeConfig as any, ...(settings?.retentionDays !== undefined ? { retentionDays: settings.retentionDays } : {}), ...(settings?.slotStepMinutes !== undefined ? { slotStepMinutes: settings.slotStepMinutes } : {}), ...(settings?.addressInfo !== undefined ? { addressInfo: settings.addressInfo } : {}) } })
+    const site = await prisma.$transaction(async (transaction) => {
+      const updated = await transaction.site.update({ where: { id: siteId }, data: { ...body.data, ...(body.data.telegramBotToken !== undefined ? { telegramBotToken: body.data.telegramBotToken || null, telegramLinkToken: null, telegramLinkExpiresAt: null } : {}), ...(body.data.maxBotToken !== undefined ? { maxBotToken: body.data.maxBotToken || null, maxBotUsername: maxBot?.username ?? null, maxAdminUserId: null, maxLinkToken: null, maxLinkExpiresAt: null } : {}), themeConfig: body.data.themeConfig as any, ...(settings?.retentionDays !== undefined ? { retentionDays: settings.retentionDays } : {}), ...(settings?.slotStepMinutes !== undefined ? { slotStepMinutes: settings.slotStepMinutes } : {}), ...(settings?.addressInfo !== undefined ? { addressInfo: settings.addressInfo } : {}) } })
+      if (settings?.addressInfo !== undefined) {
+        const page = await transaction.landingPage.findUnique({ where: { siteId }, select: { settings: true } })
+        if (page) await transaction.landingPage.update({ where: { siteId }, data: { settings: { ...(page.settings as Record<string, unknown>), city: settings.addressInfo } } })
+      }
+      return updated
+    })
     if (body.data.telegramBotToken !== undefined) await import('./telegram.js').then(({ restartBot }) => restartBot(body.data.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '', telegramBotUsername, siteId))
     response.json({
       templateName: site.templateName,
@@ -1045,7 +1052,7 @@ app.post('/api/admin/reset', requireAdmin, requireSameOrigin, async (request, re
 
 app.get('/api/admin/landing', requireAdmin, async (_request, response, next) => {
   try {
-    const site = await prisma.site.findUniqueOrThrow({ where: { id: tenantContext.getStore()! }, select: { templateName: true } })
+    const site = await prisma.site.findUniqueOrThrow({ where: { id: tenantContext.getStore()! }, select: { templateName: true, addressInfo: true, nicheSettings: true } })
     const page = await prisma.landingPage.findUnique({ where: { siteId: tenantContext.getStore()! } })
     const templateId = normalizeTemplateId(site.templateName)
     const storedPageTemplate = (page?.settings as Record<string, unknown> | undefined)?.templateId
@@ -1054,8 +1061,11 @@ app.get('/api/admin/landing', requireAdmin, async (_request, response, next) => 
       prisma.project.findMany({ where: { templateId }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }], select: { id: true, title: true, imageUrl: true } }),
       prisma.newsPost.findMany({ where: { templateId }, orderBy: { publishedAt: 'desc' }, select: { id: true, title: true, imageUrl: true } }),
     ])
+    const savedSettings = useSavedLanding && page ? { ...getDefaultLandingSettings(templateId), ...(page.settings as Record<string, unknown>), templateId } : getDefaultLandingSettings(templateId)
+    const nicheAddress = (site.nicheSettings as { addressInfo?: string } | null)?.addressInfo?.trim()
+    const siteAddress = nicheAddress || site.addressInfo.trim()
     response.json({
-      settings: useSavedLanding && page ? { ...getDefaultLandingSettings(templateId), ...(page.settings as Record<string, unknown>), templateId } : getDefaultLandingSettings(templateId),
+      settings: { ...savedSettings, city: siteAddress || savedSettings.city },
       sections: useSavedLanding && page && Array.isArray(page.sections) && page.sections.length ? page.sections : getDefaultLandingSections(templateId),
       projectImages: projects,
       newsImages: news.map((item) => ({ ...item, imageUrl: item.imageUrl ?? '' })),
@@ -1083,11 +1093,15 @@ app.put('/api/admin/landing', requireAdmin, requireSameOrigin, async (request, r
           await transaction.newsPost.updateMany({ where: { id: news.id, templateId: currentTemplate }, data: { imageUrl: news.imageUrl || null } })
         }
       }
-      return transaction.landingPage.upsert({
+      const savedPage = await transaction.landingPage.upsert({
         where: { siteId: tenantContext.getStore()! },
         create: { id: `${tenantContext.getStore()!}-main`, siteId: tenantContext.getStore()!, settings: body.data.settings, sections: body.data.sections },
         update: { settings: body.data.settings, sections: body.data.sections },
       })
+      const site = await transaction.site.findUniqueOrThrow({ where: { id: tenantContext.getStore()! }, select: { nicheSettings: true } })
+      const nicheSettings = (site.nicheSettings as Record<string, unknown> | null) ?? {}
+      await transaction.site.update({ where: { id: tenantContext.getStore()! }, data: { addressInfo: body.data.settings.city, nicheSettings: { ...nicheSettings, addressInfo: body.data.settings.city } } })
+      return savedPage
     })
     response.json({ settings: page.settings, sections: page.sections, updatedAt: page.updatedAt })
   } catch (error) { next(error) }

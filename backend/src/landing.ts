@@ -4,7 +4,7 @@ export const landingSettingsSchema = z.object({
   templateId: z.enum(['manicure', 'brows']).default('manicure'),
   brandName: z.string().trim().min(2).max(80),
   tagline: z.string().trim().min(2).max(120),
-  city: z.string().trim().min(2).max(150),
+  city: z.string().trim().max(2000),
   phone: z.string().trim().min(7).max(32),
   telegramUrl: z.string().trim().url().max(200).refine((value) => {
     const url = new URL(value)
