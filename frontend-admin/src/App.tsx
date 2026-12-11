@@ -449,8 +449,21 @@ function App() {
 
   useEffect(() => {
     const selectedDay = calendarStripRef.current?.querySelector<HTMLElement>(`[data-calendar-day="${calendarDate}"]`)
-    selectedDay?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    const strip = calendarStripRef.current
+    if (!selectedDay || !strip) return
+    if (window.matchMedia('(max-width: 720px)').matches) {
+      const stripRect = strip.getBoundingClientRect()
+      const dayRect = selectedDay.getBoundingClientRect()
+      strip.scrollTo({ left: strip.scrollLeft + dayRect.left - stripRect.left - (strip.clientWidth - selectedDay.offsetWidth) / 2, behavior: 'smooth' })
+    } else {
+      selectedDay.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    }
   }, [calendarDate])
+
+  useEffect(() => {
+    document.body.classList.toggle('has-open-menu', menuOpen && window.matchMedia('(max-width: 720px)').matches)
+    return () => document.body.classList.remove('has-open-menu')
+  }, [menuOpen])
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -804,6 +817,7 @@ function App() {
       <NotificationViewport />
       {siteSettingsWarningOpen && <div className="modal-backdrop site-settings-warning-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSiteSettingsWarningOpen(false) }}><section className="site-settings-warning" role="dialog" aria-modal="true" aria-labelledby="site-settings-warning-title" aria-describedby="site-settings-warning-description"><div className="site-settings-warning-icon"><AlertTriangle size={21} /></div><span className="page-kicker">ВАЖНЫЕ ПАРАМЕТРЫ</span><h2 id="site-settings-warning-title">Проверьте значения перед изменением</h2><p id="site-settings-warning-description">Настройки влияют на работу сайта и уведомлений.</p><ul><li>Токены Telegram и MAX чувствительны к регистру. Пробел или изменённый символ может нарушить отправку уведомлений.</li><li>Интервал слотов влияет на доступное время записи, а адрес и инструкция отображаются клиентам.</li><li>После изменений проверьте данные и нажмите «Сохранить настройки».</li></ul><div className="site-settings-warning-actions"><button className="secondary-button" onClick={() => setSiteSettingsWarningOpen(false)}>Назад</button><button className="primary-button" onClick={() => { setSiteSettingsWarningOpen(false); setView('siteSettings') }}>Понимаю, открыть настройки</button></div></section></div>}
       {connectionModal && <div className="modal-backdrop telegram-connect-backdrop" role="presentation"><section className="editor-modal" role="dialog" aria-modal="true" aria-labelledby="notification-connect-title"><header><div><span className="page-kicker">ПОСЛЕДНИЙ ШАГ</span><h2 id="notification-connect-title">Подключите {connectionModal.channel === 'telegram' ? 'Telegram' : 'MAX'}</h2></div></header><p>Откройте бота и нажмите «Старт». После подтверждения статус канала обновится автоматически.</p><div className="editor-actions"><button className="secondary-button" onClick={() => setConnectionModal(null)}>Позже</button><a className="primary-button" href={connectionModal.url} target="_blank" rel="noopener noreferrer" onClick={() => beginChannelConnection(connectionModal.channel, connectionModal.expiresAt)}>Открыть бота <ArrowUpRight size={16} /></a></div></section></div>}
+      {menuOpen && <button className="sidebar-backdrop" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <a className="admin-brand" href="#dashboard"><span className="brand-symbol"><TemplateIcon size={20} /></span><span>{templateName}<small>ПАНЕЛЬ УПРАВЛЕНИЯ</small></span></a>
         <div className="side-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>

@@ -404,6 +404,14 @@ td:last-child { width: 34px; color: #99a099; }
   .content-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
+  .page-content:has(.finance-page) { width: 100%; max-width: none; padding-right: 10px; padding-left: 10px; }
+  .finance-page { min-width: 0; gap: 12px; }
+  .finance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-chart-panel, .finance-toolbar { min-width: 0; }
+  .finance-hour-summary { flex-wrap: wrap; }
+  body.has-open-menu { overflow: hidden; }
+  .sidebar-backdrop { position: fixed; z-index: 19; inset: 0; width: 100%; height: 100%; border: 0; background: rgba(25, 31, 27, .38); }
+  .sidebar { height: 100dvh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .sidebar { width: 265px; transform: translateX(-100%); transition: transform .2s ease; box-shadow: none; }
   .sidebar.open { transform: translateX(0); box-shadow: 12px 0 35px rgba(20, 32, 24, .15); }
   .admin-main { margin-left: 0; }
@@ -977,7 +985,7 @@ body.has-open-modal { overflow: hidden; }
   .timeline-lead-price { font-size: 9px; }
   .timeline-lead .delete-action { width: 22px; height: 22px; }
   .calendar-date-picker input { width: 102px; font-size: 9px; }
-  .calendar-day-strip { position: fixed; z-index: 19; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; display: flex; overflow-x: auto; gap: 3px; justify-content: flex-start; padding: 7px; border: 1px solid rgba(255,255,255,.72); border-radius: 20px; background: rgba(255,255,255,.72); box-shadow: 0 12px 32px rgba(75,52,57,.18), inset 0 1px 0 rgba(255,255,255,.9); -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
+  .calendar-day-strip { position: fixed; z-index: 19; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; display: flex; overflow-x: auto; gap: 3px; justify-content: flex-start; padding: 7px; border: 1px solid rgba(255,255,255,.72); border-radius: 20px; background: rgba(255,255,255,.72); box-shadow: 0 12px 32px rgba(75,52,57,.18), inset 0 1px 0 rgba(255,255,255,.9); -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); scroll-padding-inline: calc(50% - 25px); }
   .calendar-day-strip .calendar-day { min-width: calc((100% - 32px) / 7); flex: 0 0 calc((100% - 32px) / 7); min-height: 54px; padding: 4px 1px; }
   .calendar-day-strip .calendar-day > span { font-size: 7px; }
   .calendar-day-strip .calendar-day > strong { font-size: 9px; }
@@ -1102,13 +1110,15 @@ body.has-open-modal { overflow: hidden; }
 }
 @media (max-width: 720px) {
   .finance-toolbar { align-items: flex-start; flex-direction: column; }
-  .finance-period { width: 100%; }
-  .finance-period label { flex: 1; }
+  .finance-period { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 44px; gap: 8px; }
+  .finance-period label { min-width: 0; }
   .finance-period select { width: 100%; }
-  .finance-export-button { flex: 1; }
-  .finance-add-expense-button { flex: 1; }
-  .finance-add-expense-button span { display: none; }
-  .finance-chart-legend { align-items: flex-end; flex-direction: column; gap: 5px; }
+  .finance-add-expense-button, .finance-export-button { min-width: 0; min-height: 44px; padding: 6px 8px; white-space: normal; }
+  .finance-add-expense-button { grid-column: 1 / -1; }
+  .finance-export-button { grid-column: 2 / 4; }
+  .finance-period > .icon-button { width: 44px; height: 44px; }
+  .finance-chart-panel > header { flex-wrap: wrap; gap: 8px; }
+  .finance-chart-legend { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
   .finance-category-content { grid-template-columns: 112px minmax(0, 1fr); }
   .finance-donut { width: 112px; }
   .finance-donut > div { width: 70px; height: 70px; }
@@ -1116,19 +1126,33 @@ body.has-open-modal { overflow: hidden; }
   .finance-service-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .finance-service-track { grid-column: 1; grid-row: 2; }
   .finance-service-revenue { grid-column: 2; grid-row: 1 / span 2; }
+  .finance-expense-table { min-width: 500px; }
+  .finance-expense-modal { max-height: calc(100dvh - 24px); overflow-y: auto; }
+  .finance-modal-actions { position: sticky; bottom: -16px; padding: 10px 0 0; background: var(--paper); }
+  .finance-modal-actions button { min-height: 44px; }
 }
 @media (max-width: 420px) {
   .finance-kpis { gap: 8px; }
-  .finance-kpi { min-height: 119px; padding: 12px 10px; }
-  .finance-kpi > strong { top: 19px; right: 9px; font-size: 17px; }
-  .finance-kpi > small { max-width: 78%; font-size: 9px; }
+  .finance-toolbar { gap: 11px; padding: 12px; }
+  .finance-toolbar p { line-height: 1.45; }
+  .finance-kpi { min-height: 0; padding: 12px 10px; }
+  .finance-kpi > strong { position: static; max-width: 100%; margin-top: 2px; font-size: clamp(14px, 4.4vw, 17px); text-align: left; overflow-wrap: anywhere; }
+  .finance-kpi > small { max-width: 100%; font-size: 9px; }
   .finance-kpi-foot { font-size: 8px; }
   .finance-weekday-row { grid-template-columns: 74px minmax(40px, 1fr) 18px; gap: 7px; }
   .finance-expense-modal form { grid-template-columns: 1fr; }
   .finance-modal-description, .finance-modal-error, .finance-modal-actions { grid-column: 1; }
-  .finance-category-content { grid-template-columns: 100px minmax(0, 1fr); gap: 10px; }
+  .finance-category-content { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; }
   .finance-donut { width: 100px; }
   .finance-donut > div { width: 64px; height: 64px; }
+  .finance-category-list { width: 100%; }
+  .finance-category-row { grid-template-columns: 8px minmax(0, 1fr) auto 38px; gap: 7px; }
+  .finance-hour-bars { gap: 1px; }
+  .finance-hour-bar small { font-size: 7px; }
+  .finance-modal-backdrop { align-items: end; padding: 12px; }
+  .finance-expense-modal { border-radius: 12px 12px 5px 5px; }
+  .finance-modal-actions { justify-content: stretch; }
+  .finance-modal-actions button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .finance-service-track > span, .finance-skeleton::before, .finance-skeleton > span, .finance-skeleton > strong, .finance-skeleton > small { animation: none; transition: none; } }
 
