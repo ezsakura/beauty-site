@@ -895,10 +895,10 @@ body.has-open-modal { overflow: hidden; }
 .calendar-today-button { height: 34px; padding: 0 12px; border: 1px solid #e9dfdc; border-radius: 9px; color: #6e4d57; background: white; font-size: 10px; font-weight: 700; }
 .calendar-date-picker { min-height: 36px; position: relative; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #e7dfdc; color: #805d68; }
 .calendar-date-picker input { width: 112px; border: 0; outline: 0; color: #64545a; background: transparent; font-size: 10px; }
-.calendar-day-strip { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid #f0eae7; cursor: grab; touch-action: pan-y; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.calendar-day-strip { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid #f0eae7; cursor: grab; touch-action: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .calendar-day-strip::-webkit-scrollbar { display: none; }
 .calendar-day-strip.is-dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
-.calendar-day { min-width: calc((100% - 48px) / 7); min-height: 76px; flex: 0 0 calc((100% - 48px) / 7); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px solid transparent; border-radius: 12px; color: #847980; background: transparent; scroll-snap-align: center; transition: color .2s ease, background .2s ease, border-color .2s ease; }
+.calendar-day { min-width: calc((100% - 48px) / 7); min-height: 76px; flex: 0 0 calc((100% - 48px) / 7); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px solid transparent; border-radius: 12px; color: #847980; background: transparent; scroll-snap-align: start; transition: color .2s ease, background .2s ease, border-color .2s ease; }
 .calendar-day:hover { border-color: #eee2df; background: rgba(255,255,255,.8); }
 .calendar-day > span { font-size: 9px; text-transform: capitalize; }
 .calendar-day > strong { color: #504249; font: 700 12px 'Manrope', sans-serif; text-transform: capitalize; }
@@ -1114,10 +1114,10 @@ body.has-open-modal { overflow: hidden; }
   .finance-toolbar { align-items: flex-start; flex-direction: column; }
   .finance-period { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) 44px; gap: 8px; }
   .finance-period label { min-width: 0; }
-  .finance-period select { width: 100%; }
-  .finance-add-expense-button, .finance-export-button { min-width: 0; min-height: 44px; padding: 6px 8px; white-space: normal; }
+  .finance-period select { width: 100%; min-width: 0; }
+  .finance-add-expense-button, .finance-export-button { width: 100%; min-width: 0; min-height: 44px; padding: 6px 8px; white-space: normal; }
   .finance-add-expense-button { grid-column: 1 / -1; }
-  .finance-export-button { grid-column: 2 / 4; }
+  .finance-export-button { grid-column: 1 / -1; }
   .finance-period > .icon-button { width: 44px; height: 44px; }
   .finance-chart-panel > header { flex-wrap: wrap; gap: 8px; }
   .finance-chart-legend { flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }

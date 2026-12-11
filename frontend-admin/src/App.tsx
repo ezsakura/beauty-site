@@ -192,16 +192,14 @@ function App() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
   const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
-  const [calendarStripStart, setCalendarStripStart] = useState(() => {
-    const today = moscowDateKey()
-    const mondayOffset = (new Date(`${today}T12:00:00+03:00`).getDay() + 6) % 7
-    return shiftDateKey(today, -mondayOffset - 7)
-  })
+  const [calendarStripStart, setCalendarStripStart] = useState(() => moscowDateKey())
   const [calendarDaysLoaded, setCalendarDaysLoaded] = useState(42)
   const [calendarIsDragging, setCalendarIsDragging] = useState(false)
   const calendarStripRef = useRef<HTMLDivElement | null>(null)
   const calendarDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; dragging: boolean } | null>(null)
   const suppressCalendarClickRef = useRef(false)
+  const suppressCalendarClickTimeoutRef = useRef<number | null>(null)
+  const previousCalendarDateRef = useRef(calendarDate)
   const [reviewStatusFilter, setReviewStatusFilter] = useState<ReviewStatus | 'ALL'>('PENDING')
   const [search, setSearch] = useState('')
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
@@ -453,6 +451,8 @@ function App() {
   useEffect(() => { void loadData() }, [loadData])
 
   useEffect(() => {
+    if (previousCalendarDateRef.current === calendarDate) return
+    previousCalendarDateRef.current = calendarDate
     const selectedDay = calendarStripRef.current?.querySelector<HTMLElement>(`[data-calendar-day="${calendarDate}"]`)
     const strip = calendarStripRef.current
     if (!selectedDay || !strip) return
@@ -899,6 +899,16 @@ function App() {
                   ref={calendarStripRef}
                   className={`calendar-day-strip ${calendarIsDragging ? 'is-dragging' : ''}`}
                   aria-label="Календарь по дням. Перетащите полосу и нажмите на нужную дату"
+                  onClickCapture={(event) => {
+                    if (!suppressCalendarClickRef.current) return
+                    suppressCalendarClickRef.current = false
+                    if (suppressCalendarClickTimeoutRef.current !== null) {
+                      window.clearTimeout(suppressCalendarClickTimeoutRef.current)
+                      suppressCalendarClickTimeoutRef.current = null
+                    }
+                    event.preventDefault()
+                    event.stopPropagation()
+                  }}
                   onScroll={(event) => {
                     const strip = event.currentTarget
                     if (strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - strip.clientWidth * 1.5) {
@@ -906,7 +916,12 @@ function App() {
                     }
                   }}
                   onPointerDown={(event) => {
-                    if (event.button !== 0) return
+                    if (event.pointerType !== 'mouse' || event.button !== 0) return
+                    suppressCalendarClickRef.current = false
+                    if (suppressCalendarClickTimeoutRef.current !== null) {
+                      window.clearTimeout(suppressCalendarClickTimeoutRef.current)
+                      suppressCalendarClickTimeoutRef.current = null
+                    }
                     calendarDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft, dragging: false }
                     event.currentTarget.setPointerCapture(event.pointerId)
                   }}
@@ -928,7 +943,10 @@ function App() {
                     if (!drag || drag.pointerId !== event.pointerId) return
                     if (drag.dragging) {
                       suppressCalendarClickRef.current = true
-                      window.setTimeout(() => { suppressCalendarClickRef.current = false }, 0)
+                      suppressCalendarClickTimeoutRef.current = window.setTimeout(() => {
+                        suppressCalendarClickRef.current = false
+                        suppressCalendarClickTimeoutRef.current = null
+                      }, 700)
                     }
                     calendarDragRef.current = null
                     setCalendarIsDragging(false)
