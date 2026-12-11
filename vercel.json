@@ -22,7 +22,6 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.ts",
-      "includeFiles": ["package.json"],
       "buildCommand": "npm run build"
     }
   },
