@@ -192,6 +192,11 @@ function App() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
   const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
+  const [calendarStripStart, setCalendarStripStart] = useState(() => {
+    const today = moscowDateKey()
+    const mondayOffset = (new Date(`${today}T12:00:00+03:00`).getDay() + 6) % 7
+    return shiftDateKey(today, -mondayOffset - 7)
+  })
   const [calendarDaysLoaded, setCalendarDaysLoaded] = useState(42)
   const [calendarIsDragging, setCalendarIsDragging] = useState(false)
   const calendarStripRef = useRef<HTMLDivElement | null>(null)
@@ -459,6 +464,13 @@ function App() {
       selectedDay.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
     }
   }, [calendarDate])
+
+  useEffect(() => {
+    const first = calendarStripStart
+    const last = shiftDateKey(first, calendarDaysLoaded - 1)
+    if (calendarDate < first) setCalendarStripStart(shiftDateKey(calendarDate, -7))
+    else if (calendarDate > last) setCalendarStripStart(shiftDateKey(calendarDate, -7))
+  }, [calendarDate, calendarDaysLoaded, calendarStripStart])
 
   useEffect(() => {
     document.body.classList.toggle('has-open-menu', menuOpen && window.matchMedia('(max-width: 720px)').matches)
@@ -803,8 +815,7 @@ function App() {
   const standaloneBlockedContacts = blockedContacts.filter((contact) => !blockedClientContactIds.has(contact.id))
   const currentTitle = view === 'leads' ? 'Заявки' : view === 'reviews' ? 'Отзывы' : view === 'projects' ? templateId === 'manicure' ? 'Работы мастера' : 'Портфолио' : view === 'news' ? 'Новости' : view === 'workTypes' ? 'Типы работ' : view === 'manicureServices' ? templateId === 'brows' ? 'Услуги бровей и ресниц' : 'Услуги маникюра' : view === 'clients' ? 'Клиенты · CRM' : view === 'schedule' ? 'График работы' : view === 'siteSettings' ? 'Настройки сайта' : view === 'finance' ? 'Финансы' : view === 'blockedContacts' ? 'Заблокированные контакты' : 'Конструктор сайта'
   const currentCount = view === 'leads' ? total : view === 'reviews' ? reviewPendingCount : view === 'projects' ? projects.length : view === 'news' ? news.length : view === 'workTypes' ? workTypes.length : view === 'manicureServices' ? manicureServices.length : view === 'clients' ? clients.length : view === 'schedule' ? workingHours.length : view === 'blockedContacts' ? blockedClientEntries.length + standaloneBlockedContacts.length : view === 'finance' ? null : landing?.sections.length ?? 0
-  const weekStart = shiftDateKey(calendarDate, -(new Date(`${calendarDate}T12:00:00+03:00`).getDay() + 6) % 7)
-  const calendarStripDays = Array.from({ length: calendarDaysLoaded }, (_, index) => shiftDateKey(weekStart, index - 7))
+  const calendarStripDays = Array.from({ length: calendarDaysLoaded }, (_, index) => shiftDateKey(calendarStripStart, index))
   const calendarLeads = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === calendarDate).sort((left, right) => (left.appointmentSlot ?? '').localeCompare(right.appointmentSlot ?? ''))
   const todayKey = moscowDateKey()
   const currentMoscowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
