@@ -192,6 +192,7 @@ function App() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
   const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
+  const [calendarDaysLoaded, setCalendarDaysLoaded] = useState(42)
   const [calendarIsDragging, setCalendarIsDragging] = useState(false)
   const calendarStripRef = useRef<HTMLDivElement | null>(null)
   const calendarDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; dragging: boolean } | null>(null)
@@ -790,7 +791,7 @@ function App() {
   const currentTitle = view === 'leads' ? 'Заявки' : view === 'reviews' ? 'Отзывы' : view === 'projects' ? templateId === 'manicure' ? 'Работы мастера' : 'Портфолио' : view === 'news' ? 'Новости' : view === 'workTypes' ? 'Типы работ' : view === 'manicureServices' ? templateId === 'brows' ? 'Услуги бровей и ресниц' : 'Услуги маникюра' : view === 'clients' ? 'Клиенты · CRM' : view === 'schedule' ? 'График работы' : view === 'siteSettings' ? 'Настройки сайта' : view === 'finance' ? 'Финансы' : view === 'blockedContacts' ? 'Заблокированные контакты' : 'Конструктор сайта'
   const currentCount = view === 'leads' ? total : view === 'reviews' ? reviewPendingCount : view === 'projects' ? projects.length : view === 'news' ? news.length : view === 'workTypes' ? workTypes.length : view === 'manicureServices' ? manicureServices.length : view === 'clients' ? clients.length : view === 'schedule' ? workingHours.length : view === 'blockedContacts' ? blockedClientEntries.length + standaloneBlockedContacts.length : view === 'finance' ? null : landing?.sections.length ?? 0
   const weekStart = shiftDateKey(calendarDate, -(new Date(`${calendarDate}T12:00:00+03:00`).getDay() + 6) % 7)
-  const calendarStripDays = Array.from({ length: 84 }, (_, index) => shiftDateKey(weekStart, index - 28))
+  const calendarStripDays = Array.from({ length: calendarDaysLoaded }, (_, index) => shiftDateKey(weekStart, index - 7))
   const calendarLeads = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === calendarDate).sort((left, right) => (left.appointmentSlot ?? '').localeCompare(right.appointmentSlot ?? ''))
   const todayKey = moscowDateKey()
   const currentMoscowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
@@ -873,6 +874,12 @@ function App() {
                   ref={calendarStripRef}
                   className={`calendar-day-strip ${calendarIsDragging ? 'is-dragging' : ''}`}
                   aria-label="Календарь по дням. Перетащите полосу и нажмите на нужную дату"
+                  onScroll={(event) => {
+                    const strip = event.currentTarget
+                    if (strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - strip.clientWidth * 1.5) {
+                      setCalendarDaysLoaded((days) => days + 30)
+                    }
+                  }}
                   onPointerDown={(event) => {
                     if (event.button !== 0) return
                     calendarDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft, dragging: false }

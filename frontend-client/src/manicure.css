@@ -27,6 +27,7 @@
 .manicure-nav a:hover::after, .manicure-nav a:focus-visible::after { right: 0; }
 .manicure-header-phone { position: absolute; top: 24px; right: max(6.25%, calc((100vw - 1320px) / 2)); display: inline-flex; align-items: center; gap: 9px; color: var(--mn-plum); font-size: 13px; font-weight: 700; }
 .manicure-header-phone svg { color: var(--mn-rose); }
+.manicure-menu-toggle { display: none; }
 .manicure-main { display: flex; flex-direction: column; }
 .mn-hero { width: min(1320px, 87.5%); min-height: min(730px, calc(100svh - 96px)); position: relative; display: grid; grid-template-columns: .95fr 1.05fr; align-items: center; gap: clamp(32px, 6vw, 90px); margin: 0 auto; padding: 72px 0 96px; }
 .mn-hero-copy { position: relative; z-index: 2; padding: 20px 0 20px 4%; animation: mn-enter .75s .08s both; }
@@ -228,14 +229,17 @@
   .mn-gallery-grid { grid-auto-rows: 130px; }
 }
 @media (max-width: 760px) {
-  .manicure-header { min-height: 133px; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto; gap: 7px 16px; padding: 9px 5%; }
-  .manicure-name { grid-column: 1 / -1; grid-row: 1; }
+  .manicure-header { min-height: 70px; grid-template-columns: 1fr auto; grid-template-rows: 1fr; gap: 7px 16px; padding: 8px 5%; }
+  .manicure-name { grid-column: 1; grid-row: 1; justify-self: start; text-align: left; }
   .manicure-name span { font-size: 21px; }
   .manicure-name small { font-size: 8px; letter-spacing: 1px; }
-  .manicure-header-phone { position: static; grid-column: 1 / -1; grid-row: 2; justify-self: center; gap: 6px; font-size: 11px; }
-  .manicure-header-phone svg { width: 13px; }
-  .manicure-nav { display: flex; grid-column: 1 / -1; grid-row: 3; justify-content: space-between; gap: 8px; }
-  .manicure-nav a { font-size: 10px; }
+  .manicure-header-phone { display: none; }
+  .manicure-menu-toggle { width: 42px; height: 42px; display: grid; grid-column: 2; grid-row: 1; place-items: center; border: 1px solid #e8cecb; border-radius: 50%; color: var(--mn-plum); background: transparent; }
+  .manicure-nav { display: none; position: absolute; z-index: 21; top: 70px; right: 0; left: auto; width: min(82vw, 360px); max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; grid-column: auto; grid-row: auto; justify-content: stretch; gap: 0; padding: 15px 7% 22px; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 10px 18px rgba(58, 38, 45, .13); }
+  .manicure-nav.is-open { display: grid; }
+  .manicure-header:has(.manicure-nav.is-open) .manicure-name { pointer-events: none; }
+  .manicure-nav a { padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+  .manicure-menu-backdrop { position: fixed; z-index: 19; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgba(37, 27, 31, .36); touch-action: manipulation; }
   .mn-hero { width: 90%; min-height: initial; grid-template-columns: 1fr; gap: 17px; padding: 54px 0 75px; }
   .mn-hero-copy { padding: 0; }
   .mn-hero h1 { max-width: 500px; margin: 16px 0; font-size: clamp(54px, 13vw, 77px); }

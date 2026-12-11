@@ -4,7 +4,7 @@ import './brows.css'
 import { notify } from './notifications'
 import {
   ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Clock3, Droplets, Heart,
-  MapPin, MessageCircle, Phone, Scissors, ShieldCheck, Sparkles, Star,
+  MapPin, Menu, MessageCircle, Phone, Scissors, ShieldCheck, Sparkles, Star, X,
 } from 'lucide-react'
 import { normalizeMaxContact, normalizeTelegramContact } from './contactIdentifiers'
 
@@ -46,6 +46,7 @@ const sectionFor = (content: ManicureContent, id: string) => content.sections.fi
 
 export default function ManicureLanding({ content }: { content: ManicureContent }) {
   const isBrows = content.templateId === 'brows'
+  const [menuOpen, setMenuOpen] = useState(false)
   const bookingDateMin = moscowToday()
   const bookingDateMax = moscowBookingDateMax(bookingDateMin)
   const [addressInfo, setAddressInfo] = useState(content.city)
@@ -75,6 +76,20 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
   const contact = sectionFor(content, 'contact')
   const bookingHref = `#${contact?.id ?? 'contact'}`
   const mapAddress = addressInfo.trim() || content.city
+
+  useEffect(() => {
+    if (!menuOpen || window.matchMedia('(min-width: 761px)').matches) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [menuOpen])
 
   useEffect(() => {
     fetch('/api/site-config').then((response) => response.ok ? response.json() : null).then((config) => {
@@ -176,15 +191,17 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
 
   return <div className={`manicure-site ${content.templateId === 'brows' ? 'brows-site' : ''}`} id="top">
     <header className="manicure-header">
-      <a className="manicure-name" href="#top"><span>{content.brandName}</span><small>{content.tagline}</small></a>
-      <nav className="manicure-nav" aria-label="Разделы сайта">
+      <a className="manicure-name" href="#top" aria-hidden={menuOpen || undefined} tabIndex={menuOpen ? -1 : undefined}><span>{content.brandName}</span><small>{content.tagline}</small></a>
+      <nav id="manicure-navigation" className={`manicure-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Разделы сайта">
         {[['services', 'Услуги'], ['about', 'Обо мне'], ['manicure-gallery', 'Работы'], ['contact', 'Запись']].map(([id, label]) =>
-          enabledSections.some((section) => section.id === id) && <a href={`#${id}`} key={id}>{label}</a>)}
+          enabledSections.some((section) => section.id === id) && <a href={`#${id}`} key={id} onClick={() => setMenuOpen(false)}>{label}</a>)}
       </nav>
-      <a className="manicure-header-phone" href={phoneHref(content.phone)}><Phone size={15} />{content.phone}</a>
+      <a className="manicure-header-phone" href={phoneHref(content.phone)} aria-hidden={menuOpen || undefined} tabIndex={menuOpen ? -1 : undefined}><Phone size={15} />{content.phone}</a>
+      <button className="manicure-menu-toggle" type="button" aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'} aria-expanded={menuOpen} aria-controls="manicure-navigation" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button>
     </header>
+    {menuOpen && <button className="manicure-menu-backdrop" type="button" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
 
-    <main className="manicure-main">
+    <main className="manicure-main" inert={menuOpen}>
       {enabledSections.map((section, index) => {
         if (section.id === 'hero') return <section className="mn-hero" id={section.id} key={section.id} data-enter>
           <div className="mn-hero-copy"><span className="mn-kicker"><i />{section.eyebrow}</span><h1>{section.title}<br /><em>{section.subtitle}</em></h1><p>{section.body}</p><a className="mn-button mn-button-pink" href={bookingHref}>{section.ctaLabel}<ArrowRight size={17} /></a><a className="mn-hero-link" href="#manicure-benefits">Узнать о подходе <ArrowDown size={15} /></a></div>
@@ -293,7 +310,7 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
     </main>
 
     {showTelegramModal && bookingUrl && <div className="news-modal-backdrop telegram-modal-backdrop" role="presentation"><section className="news-modal telegram-modal" role="dialog" aria-modal="true" aria-labelledby="telegram-booking-title"><div className="news-modal-header"><span>НАПОМИНАНИЕ О ВИЗИТЕ</span><span className="telegram-step">01 / 01</span></div><h2 id="telegram-booking-title">Будем на связи<br /><em>в Telegram</em></h2><p>Запись уже создана. Откройте бота и нажмите «Старт» — тогда мы сможем напомнить о визите за 24 часа.</p><p className="telegram-modal-address"><MapPin size={17} />Адрес студии: {mapAddress}</p><div className="telegram-modal-actions"><a className="mn-button mn-button-pink" href={bookingUrl} target="_blank" rel="noreferrer" onClick={() => { setTelegramLinkOpened(true); setShowTelegramModal(false) }}>Открыть Telegram <ArrowUpRight size={17} /></a><a className="mn-button mn-button-outline" href={`https://yandex.ru/maps/?text=${encodeURIComponent(mapAddress)}`} target="_blank" rel="noreferrer">Маршрут <ArrowUpRight size={16} /></a><button className="mn-button mn-button-outline" onClick={() => setShowTelegramModal(false)}>Позже</button></div><span className="telegram-modal-footnote">Это можно сделать один раз. Запись уже сохранена.</span></section></div>}
-    <footer className="mn-footer">
+    <footer className="mn-footer" inert={menuOpen}>
       <div className="mn-footer-top"><div><span className="mn-kicker">БУДУ РАДА ВАС ВИДЕТЬ</span><h2>{content.brandName}</h2><p>{content.tagline}</p></div><div className="mn-footer-contact"><a href={phoneHref(content.phone)}><Phone size={16} />{content.phone}</a><span><MapPin size={16} />{mapAddress}</span><a href={content.telegramUrl} target="_blank" rel="noreferrer"><MessageCircle size={16} />Telegram</a></div></div>
       <div className="mn-map-wrap"><iframe title={`Яндекс Карты: ${mapAddress}`} src={`https://yandex.ru/map-widget/v1/?text=${encodeURIComponent(mapAddress)}&z=15&lang=ru_RU`} loading="eager" referrerPolicy="strict-origin-when-cross-origin" /><a href={`https://yandex.ru/maps/?text=${encodeURIComponent(mapAddress)}`} target="_blank" rel="noreferrer">Открыть адрес в Яндекс Картах <ArrowUpRight size={15} /></a></div>
       <div className="mn-footer-bottom"><span>© {new Date().getFullYear()} {content.brandName}</span><span>{isBrows ? 'Студия ресниц и бровей' : 'Сайт мастера маникюра'} · {mapAddress}</span></div>

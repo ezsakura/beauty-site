@@ -146,6 +146,20 @@ function App() {
   }, [selectedNews])
 
   useEffect(() => {
+    if (!menuOpen || window.matchMedia('(min-width: 761px)').matches) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
     const targets = document.querySelectorAll<HTMLElement>('[data-reveal]')
@@ -325,27 +339,29 @@ function App() {
   return (
     <>
       <header className="site-header">
-        <a className="brand" href="#top" aria-label={`${content.brandName} — главная`}>
+        <a className="brand" href="#top" aria-label={`${content.brandName} — главная`} aria-hidden={menuOpen || undefined} tabIndex={menuOpen ? -1 : undefined}>
           <span className="brand-mark"><BrandIcon size={20} strokeWidth={2.2} /></span>
           <span>{content.brandName}<small>{content.tagline}</small></span>
         </a>
-        <nav className={menuOpen ? 'main-nav is-open' : 'main-nav'} aria-label="Основная навигация">
+        <nav id="main-navigation" className={menuOpen ? 'main-nav is-open' : 'main-nav'} aria-label="Основная навигация">
           {navigationItems.map(({ type, label }) => content.sections.some((section) => section.type === type && section.enabled) && <a key={type} onClick={() => setMenuOpen(false)} href={sectionTarget(type)}>{label}</a>)}
         </nav>
         <div className="header-contact">
           <a href={`tel:${content.phone.replace(/[\s()-]/g, '')}`}>{content.phone}</a>
           <a className="header-cta" href={sectionTarget('contact')}>{content.templateId === 'cafe' ? 'Связаться' : content.templateId === 'atelier' ? 'Обсудить интерьер' : 'Обсудить проект'} <ArrowUpRight size={16} /></a>
         </div>
-        <button className="menu-toggle" aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'} onClick={() => setMenuOpen(!menuOpen)}>
+        <button className="menu-toggle" type="button" aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>
           {menuOpen ? <X size={21} /> : <Menu size={21} />}
         </button>
       </header>
 
-      <main id="top" className="landing-page">
+      {menuOpen && <button className="menu-backdrop" type="button" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)} />}
+
+      <main id="top" className="landing-page" inert={menuOpen}>
         {content.sections.filter((section) => section.enabled).map((section, index) => renderSection(section, index))}
       </main>
 
-      <footer className="site-footer"><a className="brand footer-brand" href="#top"><span className="brand-mark"><BrandIcon size={19} /></span><span>{content.brandName}<small>{content.tagline}</small></span></a><span>{content.templateId === 'cafe' ? 'Кофейня' : content.templateId === 'atelier' ? 'Интерьерное бюро' : 'Строительная бригада'} · {content.city}</span><a href={`tel:${content.phone.replace(/[\s()-]/g, '')}`}>{content.phone}</a><span>© {new Date().getFullYear()} {content.brandName}</span></footer>
+      <footer className="site-footer" inert={menuOpen}><a className="brand footer-brand" href="#top"><span className="brand-mark"><BrandIcon size={19} /></span><span>{content.brandName}<small>{content.tagline}</small></span></a><span>{content.templateId === 'cafe' ? 'Кофейня' : content.templateId === 'atelier' ? 'Интерьерное бюро' : 'Строительная бригада'} · {content.city}</span><a href={`tel:${content.phone.replace(/[\s()-]/g, '')}`}>{content.phone}</a><span>© {new Date().getFullYear()} {content.brandName}</span></footer>
 
       <NotificationViewport />
       {selectedNews && <div className="news-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedNews(null) }}>
