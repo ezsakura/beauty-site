@@ -247,7 +247,7 @@ app.get('/api/slots', availabilityLimiter, async (request, response, next) => {
       prisma.lead.findMany({ where: { appointmentSlot: { startsWith: `${date}T` }, bookingStatus: { in: ['PENDING', 'CONFIRMED'] }, status: { not: 'REJECTED' } }, select: { appointmentSlot: true, durationMinutes: true } }),
       prisma.blockedSlot.findMany({ where: { startsAt: { lt: nextDay }, endsAt: { gt: dayStart } } }),
     ])
-    if (!hours) return response.json({ date, times: [], blockedTimes: [], price, durationMinutes: duration })
+    if (!hours) return response.json({ date, times: [], blockedTimes: [], isWorkingDay: false, price, durationMinutes: duration })
     const config = settings.nicheSettings as { slotStepMinutes?: number }
     const step = Math.min(120, Math.max(5, Number(config.slotStepMinutes) || 30))
     const start = hours.openTime.split(':').map(Number).reduce((h, m) => h * 60 + m)
@@ -269,7 +269,7 @@ app.get('/api/slots', availabilityLimiter, async (request, response, next) => {
         times.push(time)
       }
     }
-    response.json({ date, times, blockedTimes, price, durationMinutes: duration })
+    response.json({ date, times, blockedTimes, isWorkingDay: true, price, durationMinutes: duration })
   } catch (error) { next(error) }
 })
 

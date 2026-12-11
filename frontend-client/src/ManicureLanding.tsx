@@ -68,6 +68,7 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
   const estimatedDuration = selectedServices.reduce((sum, service) => sum + service.durationMinutes, 0)
   const [availableTimes, setAvailableTimes] = useState<string[]>([])
   const [blockedTimes, setBlockedTimes] = useState<Array<{ time: string; reason: string }>>([])
+  const [isWorkingDay, setIsWorkingDay] = useState<boolean | null>(null)
   const timeOptions = [...availableTimes.map((time) => ({ time, reason: '' })), ...blockedTimes].sort((a, b) => a.time.localeCompare(b.time))
   const [availabilityState, setAvailabilityState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [formState, setFormState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
@@ -111,6 +112,7 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
     if (!form.date || !selectedServiceIds.length) {
       setAvailableTimes([])
       setBlockedTimes([])
+      setIsWorkingDay(null)
       setAvailabilityState('idle')
       return
     }
@@ -118,10 +120,11 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
     setAvailabilityState('loading')
     fetch(`/api/slots?date=${encodeURIComponent(form.date)}&serviceIds=${encodeURIComponent(selectedServiceIds.join(','))}`, { signal: controller.signal })
       .then(async (response) => {
-        const result = await response.json() as { times?: string[]; blockedTimes?: Array<{ time: string; reason: string }>; error?: string }
+        const result = await response.json() as { times?: string[]; blockedTimes?: Array<{ time: string; reason: string }>; isWorkingDay?: boolean; error?: string }
         if (!response.ok) throw new Error(result.error ?? 'Не удалось проверить расписание')
         setAvailableTimes(result.times ?? [])
         setBlockedTimes(result.blockedTimes ?? [])
+        setIsWorkingDay(result.isWorkingDay ?? false)
         setForm((current) => current.time && !result.times?.includes(current.time) ? { ...current, time: '' } : current)
         setAvailabilityState('ready')
       })
@@ -278,7 +281,7 @@ export default function ManicureLanding({ content }: { content: ManicureContent 
             {addons.length > 0 && <fieldset><legend>Дополнительные опции</legend>{addons.map((addon) => <label className="mn-consent" key={addon.id}><input type="checkbox" checked={selectedAddons.includes(addon.id)} onChange={(event) => setSelectedAddons((current) => event.target.checked ? [...current, addon.id] : current.filter((id) => id !== addon.id))} /><span>{addon.title} · {new Intl.NumberFormat('ru-RU').format(addon.price)} ₽ · {addon.durationMinutes} мин.</span></label>)}</fieldset>}
             <p className="mn-form-message">Итого: {new Intl.NumberFormat('ru-RU').format(estimatedPrice)} ₽ · {estimatedDuration} мин.{form.promoFirstVisit ? ' · право на скидку проверится при записи' : ''}</p>
             <label>Дата визита<input type="date" required min={bookingDateMin} max={bookingDateMax} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value, time: '' })} /></label>
-            <label>Время<select required disabled={!form.date || availabilityState !== 'ready'} value={form.time} onChange={(event) => setForm({ ...form, time: event.target.value })}><option value="">{!form.date ? 'Сначала выберите дату' : availabilityState === 'loading' ? 'Проверяем время…' : availabilityState === 'error' ? 'Расписание временно недоступно' : 'Выберите время'}</option>{timeOptions.map(({ time, reason }) => <option key={`${time}-${reason}`} value={time} disabled={Boolean(reason)}>{reason ? `${time} — ${reason === 'Занято' ? reason : `Занято (${reason})`}` : time}</option>)}</select></label>
+            <label>Время<select required disabled={!form.date || availabilityState !== 'ready' || !isWorkingDay || availableTimes.length === 0} value={form.time} onChange={(event) => setForm({ ...form, time: event.target.value })}><option value="">{!form.date ? 'Сначала выберите дату' : availabilityState === 'loading' ? 'Проверяем время…' : availabilityState === 'error' ? 'Расписание временно недоступно' : !isWorkingDay ? 'В этот день студия не работает' : availableTimes.length === 0 ? 'Свободного времени нет' : 'Выберите время'}</option>{timeOptions.map(({ time, reason }) => <option key={`${time}-${reason}`} value={time} disabled={Boolean(reason)}>{reason ? `${time} — ${reason === 'Занято' ? reason : `Занято (${reason})`}` : time}</option>)}</select></label>
             {services.length === 0 && <p className="mn-form-message">Услуги пока не добавлены. Мастер скоро откроет запись.</p>}
             <label>Ваше имя<input autoComplete="name" required minLength={2} maxLength={100} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Как к вам обращаться" /></label>
             <label>Номер телефона<input autoComplete="tel" required type="tel" inputMode="tel" pattern="\+7 \(\d{3}\) \d{3}-\d{2}-\d{2}" maxLength={18} value={form.phone} onChange={(event) => setForm({ ...form, phone: formatPhone(event.target.value) })} placeholder="+7 (___) ___-__-__" /></label>

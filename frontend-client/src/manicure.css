@@ -173,7 +173,7 @@
 .mn-contact-phone svg, .mn-contact-telegram svg { color: #efb8b4; }
 .mn-contact-telegram { margin-top: 14px; color: #f3d9d7; font-size: 12px; }
 .mn-contact-telegram svg:last-child { margin-left: 5px; }
-.mn-booking-form { display: grid; gap: 14px; padding: 33px 34px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 17px 17px 4px 17px; background: rgba(255, 249, 246, .07); box-shadow: 0 18px 50px rgba(28, 15, 21, .18); }
+.mn-booking-form { min-width: 0; display: grid; gap: 14px; padding: 33px 34px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 17px 17px 4px 17px; background: rgba(255, 249, 246, .07); box-shadow: 0 18px 50px rgba(28, 15, 21, .18); }
 .mn-booking-form > span { color: #e9b7b7; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }
 .mn-booking-form h3 { margin: 0 0 3px; color: white; font: 600 30px/1.1 'Cormorant Garamond', Georgia, serif; }
 .mn-studio-address { display: flex; align-items: flex-start; gap: 11px; padding: 14px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 4px; background: rgba(255, 249, 246, .09); color: #fff8f5; }
@@ -182,8 +182,8 @@
 .mn-studio-address strong { color: #e9b7b7; font-size: 10px; letter-spacing: .4px; }
 .mn-studio-address span { font-size: 12px; line-height: 1.5; }
 .mn-studio-address a { display: inline-flex; align-items: center; gap: 5px; width: fit-content; color: #f3d9d7; font-size: 11px; }
-.mn-booking-form label:not(.mn-consent) { display: grid; gap: 7px; color: #f2dfe0; font-size: 10px; font-weight: 600; }
-.mn-booking-form input:not([type='checkbox']), .mn-booking-form textarea, .mn-booking-form select { width: 100%; min-height: 43px; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 3px; outline: 0; color: #493941; background: #fffaf7; font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500; }
+.mn-booking-form label:not(.mn-consent) { min-width: 0; display: grid; gap: 7px; color: #f2dfe0; font-size: 10px; font-weight: 600; }
+.mn-booking-form input:not([type='checkbox']), .mn-booking-form textarea, .mn-booking-form select { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; min-height: 43px; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, .25); border-radius: 3px; outline: 0; color: #493941; background: #fffaf7; font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500; }
 .mn-booking-form select { cursor: pointer; }
 .mn-booking-form select option { color: #493941; background: #fffaf7; font-family: 'DM Sans', sans-serif; font-weight: 500; }
 .mn-booking-form textarea { resize: vertical; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CalendarDays, Check, ChevronDown, ClipboardList, Copy,
   AlertTriangle, FileImage, FileText, Heart, HelpCircle, Info, LayoutDashboard, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, ShieldCheck,
@@ -83,9 +83,9 @@ function moscowDateKey(date = new Date()) {
 }
 
 function shiftDateKey(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00+03:00`)
-  date.setDate(date.getDate() + days)
-  return moscowDateKey(date)
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  return date.toISOString().slice(0, 10)
 }
 
 function formatDayStrip(value: string) {
@@ -192,14 +192,15 @@ function App() {
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [leadsMode, setLeadsMode] = useState<'calendar' | 'list'>('calendar')
   const [calendarDate, setCalendarDate] = useState(() => moscowDateKey())
-  const [calendarStripStart, setCalendarStripStart] = useState(() => moscowDateKey())
-  const [calendarDaysLoaded, setCalendarDaysLoaded] = useState(42)
+  const [calendarStripStart, setCalendarStripStart] = useState(() => shiftDateKey(moscowDateKey(), -30))
+  const [calendarDaysLoaded, setCalendarDaysLoaded] = useState(72)
   const [calendarIsDragging, setCalendarIsDragging] = useState(false)
   const calendarStripRef = useRef<HTMLDivElement | null>(null)
+  const calendarStripReadyRef = useRef(false)
   const calendarDragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number; dragging: boolean } | null>(null)
   const suppressCalendarClickRef = useRef(false)
   const suppressCalendarClickTimeoutRef = useRef<number | null>(null)
-  const previousCalendarDateRef = useRef(calendarDate)
+  const pendingCalendarPrependRef = useRef<{ scrollLeft: number; scrollWidth: number } | null>(null)
   const [reviewStatusFilter, setReviewStatusFilter] = useState<ReviewStatus | 'ALL'>('PENDING')
   const [search, setSearch] = useState('')
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null)
@@ -451,26 +452,38 @@ function App() {
   useEffect(() => { void loadData() }, [loadData])
 
   useEffect(() => {
-    if (previousCalendarDateRef.current === calendarDate) return
-    previousCalendarDateRef.current = calendarDate
     const selectedDay = calendarStripRef.current?.querySelector<HTMLElement>(`[data-calendar-day="${calendarDate}"]`)
     const strip = calendarStripRef.current
     if (!selectedDay || !strip) return
+    const behavior = calendarStripReadyRef.current ? 'smooth' : 'auto'
     if (window.matchMedia('(max-width: 720px)').matches) {
       const stripRect = strip.getBoundingClientRect()
       const dayRect = selectedDay.getBoundingClientRect()
-      strip.scrollTo({ left: strip.scrollLeft + dayRect.left - stripRect.left - (strip.clientWidth - selectedDay.offsetWidth) / 2, behavior: 'smooth' })
+      strip.scrollTo({ left: strip.scrollLeft + dayRect.left - stripRect.left - (strip.clientWidth - selectedDay.offsetWidth) / 2, behavior })
     } else {
-      selectedDay.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+      selectedDay.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' })
     }
+    calendarStripReadyRef.current = true
   }, [calendarDate])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const pending = pendingCalendarPrependRef.current
+    const strip = calendarStripRef.current
+    if (!pending || !strip) return
+    strip.scrollLeft = pending.scrollLeft + strip.scrollWidth - pending.scrollWidth
+    pendingCalendarPrependRef.current = null
+  }, [calendarStripStart, calendarDaysLoaded])
+
+  function selectCalendarDate(nextDate: string) {
     const first = calendarStripStart
     const last = shiftDateKey(first, calendarDaysLoaded - 1)
-    if (calendarDate < first) setCalendarStripStart(shiftDateKey(calendarDate, -7))
-    else if (calendarDate > last) setCalendarStripStart(shiftDateKey(calendarDate, -7))
-  }, [calendarDate, calendarDaysLoaded, calendarStripStart])
+    if (nextDate < first || nextDate > last) setCalendarStripStart(shiftDateKey(nextDate, -3))
+    setCalendarDate(nextDate)
+  }
+
+  function navigateCalendarWeek(offset: number) {
+    selectCalendarDate(shiftDateKey(calendarDate, offset))
+  }
 
   useEffect(() => {
     document.body.classList.toggle('has-open-menu', menuOpen && window.matchMedia('(max-width: 720px)').matches)
@@ -658,7 +671,7 @@ function App() {
     const created = await request<Lead>('/admin/leads', { method: 'POST', body: JSON.stringify(payload) })
     const savedDate = payload.appointmentSlot.slice(0, 10)
     setLeadsMode('calendar')
-    setCalendarDate(savedDate)
+    selectCalendarDate(savedDate)
     setStatusFilter('ALL')
     setSearch('')
     setPage(1)
@@ -894,7 +907,7 @@ function App() {
               <div className="toolbar leads-toolbar"><div><h2>{leadsMode === 'calendar' ? 'Рабочий список' : 'Обращения'}</h2><p>{leadsMode === 'calendar' ? 'Записи по дням · до 50 заявок с учётом фильтров' : `Заявки с сайта и записи на услуги · по ${leadsPageSize} на странице`}</p></div><div className="leads-toolbar-actions"><button className="primary-button add-lead-button" onClick={() => setManualLeadDraft({ date: calendarDate, time: '10:00' })}><Plus size={15} /><span>Добавить запись</span></button><div className="leads-view-toggle" role="group" aria-label="Режим отображения заявок"><button className={leadsMode === 'calendar' ? 'active' : ''} onClick={() => { setPage(1); setLeadsMode('calendar') }} aria-pressed={leadsMode === 'calendar'} title="Календарь по дням"><CalendarDays size={16} /><span>Календарь</span></button><button className={leadsMode === 'list' ? 'active' : ''} onClick={() => { setPage(1); setLeadsMode('list') }} aria-pressed={leadsMode === 'list'} title="Список обращений"><ClipboardList size={16} /><span>Список</span></button></div><button className="icon-button" onClick={() => void loadData()} title="Обновить заявки"><ArrowRight size={17} /></button></div></div>
               <div className="filters"><label className="search-box"><Search size={17} /><input placeholder="Имя, телефон или комментарий" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} /><kbd>⌕</kbd></label><div className="filter-select"><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }} aria-label="Фильтр по статусу"><option value="ALL">Все статусы</option>{Object.entries(statusNames).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><ChevronDown size={16} /></div></div>
               {leadsMode === 'calendar' && <div className="calendar-workspace">
-                <div className="calendar-date-bar"><div className="calendar-date-controls"><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, -7))} aria-label="Предыдущая неделя"><ArrowLeft size={16} /></button><button className="calendar-today-button" onClick={() => setCalendarDate(todayKey)}>Сегодня</button><button className="icon-button" onClick={() => setCalendarDate((date) => shiftDateKey(date, 7))} aria-label="Следующая неделя"><ArrowRight size={16} /></button></div><label className="calendar-date-picker" aria-label="Выбрать дату"><CalendarDays size={16} /><input type="date" value={calendarDate} onChange={(event) => event.target.value && setCalendarDate(event.target.value)} /></label></div>
+                <div className="calendar-date-bar"><div className="calendar-date-controls"><button className="icon-button" onClick={() => navigateCalendarWeek(-7)} aria-label="Предыдущая неделя"><ArrowLeft size={16} /></button><button className="calendar-today-button" onClick={() => selectCalendarDate(todayKey)}>Сегодня</button><button className="icon-button" onClick={() => navigateCalendarWeek(7)} aria-label="Следующая неделя"><ArrowRight size={16} /></button></div><label className="calendar-date-picker" aria-label="Выбрать дату"><CalendarDays size={16} /><input type="date" value={calendarDate} onChange={(event) => event.target.value && selectCalendarDate(event.target.value)} /></label></div>
                 <div
                   ref={calendarStripRef}
                   className={`calendar-day-strip ${calendarIsDragging ? 'is-dragging' : ''}`}
@@ -911,6 +924,11 @@ function App() {
                   }}
                   onScroll={(event) => {
                     const strip = event.currentTarget
+                    if (calendarStripReadyRef.current && strip.scrollLeft <= strip.clientWidth * 0.5 && !pendingCalendarPrependRef.current) {
+                      pendingCalendarPrependRef.current = { scrollLeft: strip.scrollLeft, scrollWidth: strip.scrollWidth }
+                      setCalendarStripStart((start) => shiftDateKey(start, -30))
+                      setCalendarDaysLoaded((days) => days + 30)
+                    }
                     if (strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - strip.clientWidth * 1.5) {
                       setCalendarDaysLoaded((days) => days + 30)
                     }
@@ -952,8 +970,8 @@ function App() {
                     setCalendarIsDragging(false)
                   }}
                   onPointerCancel={() => { calendarDragRef.current = null; setCalendarIsDragging(false) }}
-                >{calendarStripDays.map((day) => { const info = formatDayStrip(day); const count = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === day).length; return <button data-calendar-day={day} className={`calendar-day ${count ? 'has-bookings' : ''} ${calendarDate === day ? 'active' : ''} ${day === todayKey ? 'is-today' : ''}`} key={day} onClick={() => { if (!suppressCalendarClickRef.current) setCalendarDate(day) }} aria-pressed={calendarDate === day}><span>{info.weekday}</span><strong>{info.date}</strong><small><i />{count || '—'}</small></button> })}</div>
-                <div className="calendar-selected-heading"><div><span>{formatDayStrip(calendarDate).weekday}, {calendarDate === todayKey ? 'сегодня' : formatDayStrip(calendarDate).date}</span><strong>{calendarLeads.length} {calendarLeads.length === 1 ? 'запись' : calendarLeads.length >= 2 && calendarLeads.length <= 4 ? 'записи' : 'записей'}</strong></div>{calendarDate !== todayKey && <button onClick={() => setCalendarDate(todayKey)}>Перейти к сегодняшнему дню</button>}</div>
+                >{calendarStripDays.map((day) => { const info = formatDayStrip(day); const count = leads.filter((lead) => lead.appointmentSlot?.slice(0, 10) === day).length; return <button data-calendar-day={day} className={`calendar-day ${count ? 'has-bookings' : ''} ${calendarDate === day ? 'active' : ''} ${day === todayKey ? 'is-today' : ''}`} key={day} onClick={() => { if (!suppressCalendarClickRef.current) selectCalendarDate(day) }} aria-pressed={calendarDate === day}><span>{info.weekday}</span><strong>{info.date}</strong><small><i />{count || '—'}</small></button> })}</div>
+                <div className="calendar-selected-heading"><div><span>{formatDayStrip(calendarDate).weekday}, {calendarDate === todayKey ? 'сегодня' : formatDayStrip(calendarDate).date}</span><strong>{calendarLeads.length} {calendarLeads.length === 1 ? 'запись' : calendarLeads.length >= 2 && calendarLeads.length <= 4 ? 'записи' : 'записей'}</strong></div>{calendarDate !== todayKey && <button onClick={() => selectCalendarDate(todayKey)}>Перейти к сегодняшнему дню</button>}</div>
                 {busy ? <div className="calendar-empty"><LoaderCircle className="spin" size={22} />Загружаем расписание</div> : <div className="timeline-grid"><div className="timeline-hours">{Array.from({ length: 13 }, (_, index) => <div className="timeline-hour" key={index}><span>{String(index + 9).padStart(2, '0')}:00</span></div>)}</div><div className="timeline-track">
                   {Array.from({ length: 13 }, (_, index) => <div className="timeline-hour-line" key={index} />)}
                   {Array.from({ length: 24 }, (_, index) => { const minutes = index * 30; const hour = 9 + Math.floor(minutes / 60); const minute = minutes % 60; const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`; const start = minutes; const occupied = calendarLeads.some((lead) => { const leadStart = Number(lead.appointmentSlot?.slice(11, 13) ?? 9) * 60 + Number(lead.appointmentSlot?.slice(14, 16) ?? 0) - 9 * 60; return start >= leadStart && start < leadStart + Math.max(30, lead.durationMinutes ?? 60) }); return !occupied && <button type="button" className="timeline-slot-hit" key={time} style={{ top: `${minutes * 112 / 60}px` }} onClick={() => setManualLeadDraft({ date: calendarDate, time })} aria-label={`Создать запись ${time}`}><span>{time}</span><Plus size={13} /></button> })}
