@@ -1,4 +1,3 @@
-import '../package.json' with { type: 'json' }
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
@@ -26,7 +25,7 @@ import { buildFinanceReport } from './financeAnalytics.js'
 
 const app = express()
 const isVercel = Boolean(process.env.VERCEL)
-const port = Number(process.env.PORT ?? 3002)
+const port = Number(process.env.PORT ?? (process.env.VERCEL_CONTAINER === 'true' ? 80 : 3002))
 const uploadDirectory = path.resolve(process.env.UPLOAD_DIR ?? (isVercel ? '/tmp/uploads' : './uploads'))
 const jwtSecret = process.env.JWT_SECRET ?? ''
 const adminDomain = process.env.ADMIN_DOMAIN
@@ -1683,7 +1682,7 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
   response.status(500).json({ error: 'Внутренняя ошибка сервера' })
 })
 
-if (!isVercel) {
+if (!isVercel || process.env.VERCEL_CONTAINER === 'true') {
   startRetentionJob()
   const server = app.listen(port, '0.0.0.0', () => console.log(`API listening on ${port}`))
   void registerConfiguredMaxWebhooks().catch((error) => console.error('MAX webhook registration failed', error))

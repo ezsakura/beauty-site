@@ -478,7 +478,7 @@ function configureBot(instance: Bot) {
 
 }
 
-const isServerlessRuntime = Boolean(process.env.VERCEL)
+const isServerlessRuntime = Boolean(process.env.VERCEL) && process.env.VERCEL_CONTAINER !== 'true'
 
 function getTelegramWebhookSecret(siteId: string) {
   return createHmac('sha256', process.env.JWT_SECRET || 'telegram-webhook')

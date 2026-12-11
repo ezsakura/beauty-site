@@ -19,6 +19,7 @@ RUN npm ci --omit=dev --legacy-peer-deps --ignore-scripts && rm -rf node_modules
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache openssl
 ENV NODE_ENV=production
+ENV VERCEL_CONTAINER=true
 WORKDIR /app
 COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
@@ -27,5 +28,5 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
 RUN mkdir -p /app/uploads && chown -R node:node /app
 USER node
-EXPOSE 3002
+EXPOSE 80
 CMD ["npm", "start"]
