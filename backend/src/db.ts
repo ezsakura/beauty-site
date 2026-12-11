@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { PrismaClient } from '@prisma/client'
 
 export const tenantContext = new AsyncLocalStorage<string | undefined>()
-const base = new PrismaClient()
+const globalForPrisma = globalThis as typeof globalThis & { __beautyPrismaBase?: PrismaClient }
+const base = globalForPrisma.__beautyPrismaBase ?? new PrismaClient()
+if (!globalForPrisma.__beautyPrismaBase) globalForPrisma.__beautyPrismaBase = base
 const tenantModels = new Set(['Lead', 'Project', 'NewsPost', 'Review', 'TelegramReviewState', 'WorkType', 'ManicureService', 'Service', 'Client', 'WorkingHour', 'BlockedSlot', 'BlockedContact', 'LandingPage', 'AdminAccount', 'Expense'])
 export const prisma = base.$extends({
   query: { $allModels: { async $allOperations({ model, operation, args, query }) {

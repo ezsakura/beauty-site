@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
 import bcrypt from 'bcryptjs'
@@ -12,7 +12,7 @@ import { fileTypeFromFile } from 'file-type'
 import { z } from 'zod'
 import { prisma, tenantContext } from './db.js'
 import { getConfiguredTemplate, getDefaultLandingSections, getDefaultLandingSettings, landingPageSchema, type LandingTemplateId } from './landing.js'
-import { sendTelegramAdminMessage, startRetentionJob, TelegramApiError, validateTelegramBotToken } from './telegram.js'
+import { handleTelegramWebhook, runRetentionJob, sendTelegramAdminMessage, startRetentionJob, TelegramApiError, validateTelegramBotToken } from './telegram.js'
 import { handleMaxBotStarted, getMaxConnectionUrl, isMaxWebhookSecretValid, registerConfiguredMaxWebhooks, registerMaxWebhook, validateMaxBotToken, MaxApiError } from './max.js'
 import { notifyBooking } from './notificationService.js'
 import { groupClientsByIdentity, normalizePhone, normalizeTelegramUsername } from './clientIdentity.js'
@@ -24,8 +24,9 @@ import { isBookingDateInRange } from './bookingDateRange.js'
 import { buildFinanceReport } from './financeAnalytics.js'
 
 const app = express()
+const isVercel = Boolean(process.env.VERCEL)
 const port = Number(process.env.PORT ?? 3002)
-const uploadDirectory = path.resolve(process.env.UPLOAD_DIR ?? './uploads')
+const uploadDirectory = path.resolve(process.env.UPLOAD_DIR ?? (isVercel ? '/tmp/uploads' : './uploads'))
 const jwtSecret = process.env.JWT_SECRET ?? ''
 const adminDomain = process.env.ADMIN_DOMAIN
 const siteDomain = process.env.SITE_DOMAIN
@@ -53,11 +54,11 @@ if (process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== 'true
 if (process.env.NODE_ENV === 'production' && (process.env.SETUP_TOKEN?.trim().length ?? 0) < 32) throw new Error('Production requires a SETUP_TOKEN with at least 32 characters')
 if (process.env.NODE_ENV === 'production' && (process.env.MAX_WEBHOOK_SECRET?.trim().length ?? 0) < 16) throw new Error('Production requires a MAX_WEBHOOK_SECRET with at least 16 characters')
 
-mkdirSync(uploadDirectory, { recursive: true })
+if (!isVercel) mkdirSync(uploadDirectory, { recursive: true })
 // Local traffic goes through one Nginx hop. Production traffic goes through
 // Caddy then Nginx; Caddy sanitizes XFF and Nginx appends its peer address.
-// Backend ports are not published, so only these fixed proxy hops are trusted.
-app.set('trust proxy', process.env.NODE_ENV === 'production' ? 2 : 1)
+// Vercel routes traffic through a single edge proxy hop.
+app.set('trust proxy', isVercel ? 1 : process.env.NODE_ENV === 'production' ? 2 : 1)
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   contentSecurityPolicy: {
@@ -91,13 +92,21 @@ async function requireAdmin(request: AuthRequest, response: Response, next: Next
 app.use('/api', async (request, response, next) => {
   if (request.path === '/health') return next()
   if (request.path === '/tls/authorize') return next()
+  if (request.path.startsWith('/telegram/webhook/')) return next()
+  if (request.path === '/cron/retention') return next()
   try {
     const supplied = process.env.NODE_ENV === 'production' ? undefined : request.get('x-tenant-domain')
     let domain = (supplied || request.get('host') || '').split(':')[0].toLowerCase().replace(/\.$/, '')
     if (domain === '127.0.0.1') domain = 'localhost'
     if (domain.startsWith('admin.')) domain = domain.slice('admin.'.length)
     if (domain === adminDomain?.split(':')[0].toLowerCase()) domain = (siteDomain || 'localhost').split(':')[0].toLowerCase()
-      const site = await prisma.site.findUnique({ where: { domain } })
+    let site = await prisma.site.findUnique({ where: { domain } })
+    if (!site && isVercel && domain.endsWith('.vercel.app')) {
+      const fallbackDomain = siteDomain?.split(':')[0].toLowerCase()
+      site = (fallbackDomain ? await prisma.site.findUnique({ where: { domain: fallbackDomain } }) : null)
+        ?? await prisma.site.findUnique({ where: { id: 'localhost' } })
+        ?? await prisma.site.findFirst({ orderBy: { id: 'asc' } })
+    }
     if (!site) return response.status(404).json({ error: 'Сайт для этого домена не настроен' })
     tenantContext.run(site.id, next)
   } catch (error) { next(error) }
@@ -166,6 +175,20 @@ const availabilityLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 60, standa
 const publicReadLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false })
 
 app.get('/api/health', (_request, response) => response.json({ status: 'ok' }))
+app.post('/api/telegram/webhook/:siteId', async (request, response, next) => {
+  try {
+    await handleTelegramWebhook(String(request.params.siteId ?? ''), request, response)
+  } catch (error) { next(error) }
+})
+app.all('/api/cron/retention', async (request, response, next) => {
+  const cronSecret = process.env.CRON_SECRET?.trim()
+  const auth = request.get('authorization') ?? ''
+  if (!cronSecret || !constantTimeEqual(auth, `Bearer ${cronSecret}`)) return response.sendStatus(401)
+  try {
+    await runRetentionJob()
+    response.json({ status: 'ok' })
+  } catch (error) { next(error) }
+})
 app.post('/api/max/webhook', async (request, response, next) => {
   if (!isMaxWebhookSecretValid(request.get('x-max-bot-api-secret'))) return response.sendStatus(401)
   try {
@@ -557,7 +580,7 @@ app.patch('/api/admin/site', requireAdmin, requireSameOrigin, async (request, re
     const telegramBotUsername = body.data.telegramBotToken ? await validateTelegramBotToken(body.data.telegramBotToken) : undefined
     if (body.data.maxBotToken) await registerMaxWebhook(body.data.maxBotToken)
     const site = await prisma.site.update({ where: { id: siteId }, data: { ...body.data, ...(body.data.telegramBotToken !== undefined ? { telegramBotToken: body.data.telegramBotToken || null, telegramLinkToken: null, telegramLinkExpiresAt: null } : {}), ...(body.data.maxBotToken !== undefined ? { maxBotToken: body.data.maxBotToken || null, maxBotUsername: maxBot?.username ?? null, maxAdminUserId: null, maxLinkToken: null, maxLinkExpiresAt: null } : {}), themeConfig: body.data.themeConfig as any, ...(settings?.retentionDays !== undefined ? { retentionDays: settings.retentionDays } : {}), ...(settings?.slotStepMinutes !== undefined ? { slotStepMinutes: settings.slotStepMinutes } : {}), ...(settings?.addressInfo !== undefined ? { addressInfo: settings.addressInfo } : {}) } })
-    if (body.data.telegramBotToken !== undefined) await import('./telegram.js').then(({ restartBot }) => restartBot(body.data.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '', telegramBotUsername))
+    if (body.data.telegramBotToken !== undefined) await import('./telegram.js').then(({ restartBot }) => restartBot(body.data.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '', telegramBotUsername, siteId))
     response.json({
       templateName: site.templateName,
       themeConfig: site.themeConfig,
@@ -657,7 +680,7 @@ app.post('/api/setup/telegram-link', setupTelegramLinkLimiter, requireSameOrigin
       where: { id: siteId },
       data: { telegramBotToken: botToken, telegramLinkToken, telegramLinkExpiresAt },
     })
-    await import('./telegram.js').then(({ restartBot }) => restartBot(botToken, username))
+    await import('./telegram.js').then(({ restartBot }) => restartBot(botToken, username, siteId))
     response.set('Cache-Control', 'no-store').json({
       connectionUrl: `https://t.me/${username}?start=admin_${telegramLinkToken}`,
       expiresAt: telegramLinkExpiresAt,
@@ -733,8 +756,9 @@ app.post('/api/setup', setupLimiter, requireSameOrigin, async (request, response
     })
     if (!created) return response.status(409).json({ error: 'Первоначальная настройка уже выполнена. Обновите страницу.' })
     if (telegramBotToken) {
+      const setupSiteId = tenantContext.getStore()!
       void import('./telegram.js')
-        .then(({ restartBot }) => restartBot(telegramBotToken, telegramBotUsername))
+        .then(({ restartBot }) => restartBot(telegramBotToken, telegramBotUsername, setupSiteId))
         .catch(() => console.error('Telegram bot failed to start after initial setup'))
     }
     response.status(201).json({ success: true })
@@ -1010,8 +1034,10 @@ app.post('/api/admin/reset', requireAdmin, requireSameOrigin, async (request, re
         update: { settings, sections },
       })
     })
-    for (const entry of readdirSync(uploadDirectory, { withFileTypes: true })) {
-      if (entry.isFile()) unlinkSync(path.join(uploadDirectory, entry.name))
+    if (existsSync(uploadDirectory)) {
+      for (const entry of readdirSync(uploadDirectory, { withFileTypes: true })) {
+        if (entry.isFile()) unlinkSync(path.join(uploadDirectory, entry.name))
+      }
     }
     response.json({ settings, sections, projectImages: [], newsImages: [] })
   } catch (error) { next(error) }
@@ -1604,7 +1630,13 @@ app.delete('/api/admin/news/:id', requireAdmin, requireSameOrigin, async (reques
 })
 
 const upload = multer({
-  storage: multer.diskStorage({ destination: uploadDirectory, filename: (_request, _file, callback) => callback(null, randomUUID()) }),
+  storage: multer.diskStorage({
+    destination: (_request, _file, callback) => {
+      mkdirSync(uploadDirectory, { recursive: true })
+      callback(null, uploadDirectory)
+    },
+    filename: (_request, _file, callback) => callback(null, randomUUID()),
+  }),
   limits: { fileSize: 8 * 1024 * 1024, files: 1 },
   fileFilter: (_request, file, callback) => callback(null, ['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.mimetype)),
 })
@@ -1616,6 +1648,28 @@ app.post('/api/admin/uploads', requireAdmin, requireSameOrigin, upload.single('i
     return response.status(400).json({ error: 'Файл не является поддерживаемым изображением' })
   }
   const filename = `${request.file.filename}.${detected.ext}`
+  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '')
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (supabaseUrl && supabaseServiceKey) {
+    const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'uploads'
+    const fileBuffer = readFileSync(request.file.path)
+    unlinkSync(request.file.path)
+    const uploadResponse = await fetch(`${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodeURIComponent(filename)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${supabaseServiceKey}`,
+        apikey: supabaseServiceKey,
+        'Content-Type': detected.mime,
+        'x-upsert': 'true',
+      },
+      body: fileBuffer,
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null)
+    if (!uploadResponse?.ok) {
+      return response.status(502).json({ error: 'Не удалось загрузить файл в Supabase Storage' })
+    }
+    return response.status(201).json({ url: `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${encodeURIComponent(filename)}` })
+  }
   renameSync(request.file.path, path.join(uploadDirectory, filename))
   response.status(201).json({ url: `/uploads/${filename}` })
 })
@@ -1628,9 +1682,13 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
   response.status(500).json({ error: 'Внутренняя ошибка сервера' })
 })
 
-startRetentionJob()
-const server = app.listen(port, '0.0.0.0', () => console.log(`API listening on ${port}`))
-void registerConfiguredMaxWebhooks().catch((error) => console.error('MAX webhook registration failed', error))
-async function shutdown() { server.close(); await prisma.$disconnect(); process.exit(0) }
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+if (!isVercel) {
+  startRetentionJob()
+  const server = app.listen(port, '0.0.0.0', () => console.log(`API listening on ${port}`))
+  void registerConfiguredMaxWebhooks().catch((error) => console.error('MAX webhook registration failed', error))
+  async function shutdown() { server.close(); await prisma.$disconnect(); process.exit(0) }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+}
+
+export default app

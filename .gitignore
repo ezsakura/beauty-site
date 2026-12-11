@@ -6,3 +6,4 @@ dist/
 *.log
 backend/uploads/
 deployments/*.caddy
+.vercel/

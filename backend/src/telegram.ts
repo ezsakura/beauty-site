@@ -1,4 +1,6 @@
-import { Bot, InlineKeyboard } from 'grammy'
+import { createHmac } from 'node:crypto'
+import type { Request, Response } from 'express'
+import { Bot, InlineKeyboard, webhookCallback } from 'grammy'
 import cron from 'node-cron'
 import { prisma, tenantContext } from './db.js'
 import { notifyBooking } from './notificationService.js'
@@ -476,7 +478,26 @@ function configureBot(instance: Bot) {
 
 }
 
-export async function restartBot(nextToken: string, validatedUsername?: string) {
+const isServerlessRuntime = Boolean(process.env.VERCEL)
+
+function getTelegramWebhookSecret(siteId: string) {
+  return createHmac('sha256', process.env.JWT_SECRET || 'telegram-webhook')
+    .update(siteId)
+    .digest('hex')
+    .slice(0, 64)
+}
+
+function getTelegramPublicBaseUrl() {
+  const configured = process.env.SITE_URL?.trim()
+  if (configured) return configured.replace(/\/+$/, '')
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`
+  const siteDomain = process.env.SITE_DOMAIN?.trim()
+  if (process.env.NODE_ENV === 'production' && siteDomain && siteDomain !== 'localhost') return `https://${siteDomain}`
+  return null
+}
+
+export async function restartBot(nextToken: string, validatedUsername?: string, siteId?: string) {
   if (bot) { try { await bot.stop() } catch {} }
   bot = undefined
   if (!nextToken) {
@@ -490,11 +511,34 @@ export async function restartBot(nextToken: string, validatedUsername?: string) 
   } catch {
     throw new TelegramApiError()
   }
+  if (isServerlessRuntime) {
+    const baseUrl = getTelegramPublicBaseUrl()
+    if (siteId && baseUrl) {
+      try {
+        await instance.api.setWebhook(`${baseUrl}/api/telegram/webhook/${encodeURIComponent(siteId)}`, {
+          secret_token: getTelegramWebhookSecret(siteId),
+        })
+      } catch {
+        throw new TelegramApiError()
+      }
+    }
+    return
+  }
   bot = instance
   void instance.start().catch(() => {
     console.error('Telegram bot polling failed')
     if (bot === instance) bot = undefined
   })
+}
+
+export async function handleTelegramWebhook(siteId: string, request: Request, response: Response) {
+  const site = await prisma.site.findUnique({ where: { id: siteId }, select: { id: true, telegramBotToken: true } })
+  const botToken = site?.telegramBotToken || token
+  if (!site || !botToken) return response.sendStatus(404)
+  const instance = new Bot(botToken)
+  configureBot(instance)
+  const handler = webhookCallback(instance, 'express', { secretToken: getTelegramWebhookSecret(site.id) })
+  return handler(request, response)
 }
 
 export async function sendTelegramAdminMessage(siteId: string, message: string) {
@@ -509,28 +553,37 @@ export async function sendTelegramAdminMessage(siteId: string, message: string) 
   }
 }
 
-void prisma.site.findFirst({ select: { telegramBotToken: true } }).then((site) => restartBot(site?.telegramBotToken || token || '')).catch(() => console.error('Telegram bot failed to start'))
+if (!isServerlessRuntime) {
+  void prisma.site.findFirst({ select: { telegramBotToken: true } }).then((site) => restartBot(site?.telegramBotToken || token || '')).catch(() => console.error('Telegram bot failed to start'))
+}
 export function getTelegramBotUsername() { return username }
 
+export async function runRetentionJob() {
+  const sites = await prisma.site.findMany()
+  for (const site of sites) {
+    const botToken = site.telegramBotToken || token
+    if (!botToken) continue
+    const sender = bot ?? new Bot(botToken, { client: { baseFetchConfig: { signal: AbortSignal.timeout(10_000) } } })
+    await tenantContext.run(site.id, async () => {
+      const settings = site.nicheSettings as { retentionDays?: number }
+      const days = Number(settings.retentionDays) || 21
+      const from = new Date(Date.now() - (days + 1) * 86_400_000)
+      const until = new Date(Date.now() - days * 86_400_000)
+      const clients = await prisma.client.findMany({ where: { telegramChatId: { not: null }, lastVisitDate: { gte: from, lt: until }, lastRetentionNotifiedAt: null } })
+      for (const client of clients) {
+        const upcoming = await prisma.lead.count({ where: { clientId: client.id, bookingStatus: { in: ['PENDING', 'CONFIRMED'] }, appointmentSlot: { gte: new Date().toISOString().slice(0, 16) } } })
+        if (upcoming) continue
+        const link = `https://${site.domain}`
+        await sender.api.sendMessage(client.telegramChatId!, `💅 После вашего визита прошло ${days} дней. Пора обновить покрытие!\n🔗 Записаться можно здесь: ${link}`)
+        await prisma.client.update({ where: { id: client.id }, data: { lastRetentionNotifiedAt: new Date() } })
+      }
+    })
+  }
+}
+
 export function startRetentionJob() {
-  cron.schedule('10 10 * * *', async () => {
-    if (!bot) return
-    const sites = await prisma.site.findMany()
-    for (const site of sites) {
-      await tenantContext.run(site.id, async () => {
-        const settings = site.nicheSettings as { retentionDays?: number }
-        const days = Number(settings.retentionDays) || 21
-        const from = new Date(Date.now() - (days + 1) * 86_400_000)
-        const until = new Date(Date.now() - days * 86_400_000)
-        const clients = await prisma.client.findMany({ where: { telegramChatId: { not: null }, lastVisitDate: { gte: from, lt: until }, lastRetentionNotifiedAt: null } })
-        for (const client of clients) {
-          const upcoming = await prisma.lead.count({ where: { clientId: client.id, bookingStatus: { in: ['PENDING', 'CONFIRMED'] }, appointmentSlot: { gte: new Date().toISOString().slice(0, 16) } } })
-          if (upcoming) continue
-          const link = `https://${site.domain}`
-          await bot!.api.sendMessage(client.telegramChatId!, `💅 После вашего визита прошло ${days} дней. Пора обновить покрытие!\n🔗 Записаться можно здесь: ${link}`)
-          await prisma.client.update({ where: { id: client.id }, data: { lastRetentionNotifiedAt: new Date() } })
-        }
-      })
-    }
+  if (isServerlessRuntime) return
+  cron.schedule('10 10 * * *', () => {
+    void runRetentionJob().catch((error) => console.error('Retention job failed', error))
   }, { timezone: 'Europe/Moscow' })
 }
