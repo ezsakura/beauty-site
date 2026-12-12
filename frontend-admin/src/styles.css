@@ -103,6 +103,8 @@ a { color: inherit; text-decoration: none; }
 .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 11px; }
 .search-box input::placeholder { color: #a2a8a1; }
 .search-box kbd { color: #9da49c; font-size: 15px; }
+.search-clear { width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; color: #8d8284; background: transparent; }
+.search-clear:hover { color: #714552; background: #f8f1ef; }
 .filter-select { position: relative; min-width: 142px; }
 .filter-select select { width: 100%; height: 36px; appearance: none; padding: 0 31px 0 10px; border: 1px solid #e2e6df; border-radius: 3px; outline: 0; color: #59635b; background: white; font-size: 11px; }
 .filter-select svg { position: absolute; top: 10px; right: 9px; color: #89928a; pointer-events: none; }
@@ -956,13 +958,19 @@ body.has-open-modal { overflow: hidden; }
   .leads-page .summary-label { max-width: calc(100% - 25px); font-size: 9px; }
   .leads-page .summary-card > strong { top: 13px; right: 11px; font-size: 19px; }
   .leads-page .summary-foot { font-size: 8px; }
-  .leads-page .toolbar { align-items: flex-start; padding: 14px; }
+  .leads-page .toolbar { align-items: stretch; flex-direction: column; gap: 12px; padding: 14px; }
   .leads-page .toolbar h2 { font-size: 14px; }
-  .leads-page .toolbar p { max-width: 190px; font-size: 9px; line-height: 1.4; }
-  .leads-toolbar-actions { gap: 5px; }
+  .leads-page .toolbar h2 { white-space: nowrap; }
+  .leads-page .toolbar p { max-width: none; font-size: 9px; line-height: 1.4; }
+  .leads-toolbar-actions { width: 100%; gap: 8px; }
+  .add-lead-button { flex: 1 1 auto; justify-content: center; }
   .leads-view-toggle button { width: 32px; padding: 0; }
   .leads-view-toggle button span { display: none; }
-  .leads-page .filters { padding: 10px 13px; }
+  .leads-page .filters { align-items: stretch; padding: 10px 14px; }
+  .leads-page .search-box { width: 100%; min-width: 0; box-sizing: border-box; }
+  .leads-page .search-box input { flex: 1 1 auto; }
+  .leads-page .filter-select { width: 100%; min-width: 0; }
+  .leads-page .filter-select select { box-sizing: border-box; }
   .calendar-workspace { padding: 0 13px 18px; }
   .calendar-date-bar { padding-top: 13px; }
   .calendar-day-strip { gap: 4px; padding-bottom: 12px; }
