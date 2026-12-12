@@ -464,7 +464,7 @@ function App() {
       selectedDay.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' })
     }
     calendarStripReadyRef.current = true
-  }, [calendarDate, page, leadsMode])
+  }, [calendarDate, session, view, leadsMode])
 
   useLayoutEffect(() => {
     const pending = pendingCalendarPrependRef.current
