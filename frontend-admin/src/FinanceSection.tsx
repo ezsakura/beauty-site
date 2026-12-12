@@ -74,7 +74,7 @@ function downloadFinanceReport(report: FinanceReport, month: number, year: numbe
     ['Чистая прибыль / убыток', report.netProfit],
     ['Учтённые записи', report.bookingCount],
     ['Средний чек', report.averageCheck],
-    ['Пиковый день', report.peakDay ? `${formatDay(report.peakDay.day, month, year)}; ${report.peakDay.revenue} ₽; ${report.peakDay.bookings} записей` : 'Нет данных'],
+    ['Пиковый день', report.peakDay ? `${formatDay(report.peakDay.day, month, year)}; ${report.peakDay.revenue} ₽; ${formatBookingCount(report.peakDay.bookings)}` : 'Нет данных'],
     [],
     ['Выручка по дням'],
     ['День', 'Дата', 'Выручка, ₽', 'Записей'],
@@ -230,9 +230,9 @@ export default function FinanceSection({ loadReport, loadExpenses, createExpense
         <div className="finance-period">
           <label><span className="sr-only">Месяц отчёта</span><select value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthNames.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></label>
           <label><span className="sr-only">Год отчёта</span><select value={year} onChange={(event) => setYear(Number(event.target.value))}>{!years.includes(year) && <option value={year}>{year}</option>}{years.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+          <button type="button" className="icon-button" onClick={() => setAttempt((value) => value + 1)} disabled={loading} aria-label="Обновить финансовый отчёт" title="Обновить"><RefreshCw size={16} /></button>
           <button type="button" className="finance-add-expense-button" onClick={openExpenseModal}><Plus size={16} /><span>Добавить расход</span></button>
           <button type="button" className="finance-export-button" onClick={() => report && downloadFinanceReport(report, month, year)} disabled={loading || !report || !!error}><Download size={16} /><span>Выгрузить в Excel</span></button>
-          <button type="button" className="icon-button" onClick={() => setAttempt((value) => value + 1)} disabled={loading} aria-label="Обновить финансовый отчёт" title="Обновить"><RefreshCw size={16} /></button>
         </div>
       </div>
 
@@ -245,7 +245,7 @@ export default function FinanceSection({ loadReport, loadExpenses, createExpense
           <article className={`finance-kpi ${report.netProfit < 0 ? 'finance-kpi-negative' : 'finance-kpi-positive'}`}><span className="finance-kpi-icon"><TrendingUp size={17} /></span><small>{report.netProfit < 0 ? 'Убыток за месяц' : 'Чистая прибыль'}</small><strong>{formatCurrency(report.netProfit)}</strong><span className="finance-kpi-foot">Выручка минус расходы</span></article>
           <article className="finance-kpi"><span className="finance-kpi-icon"><ReceiptText size={17} /></span><small>Учтённые записи</small><strong>{report.bookingCount}</strong><span className="finance-kpi-foot">Подтверждённые и выполненные</span></article>
           <article className="finance-kpi"><span className="finance-kpi-icon"><TrendingUp size={17} /></span><small>Средний чек</small><strong>{formatCurrency(report.averageCheck)}</strong><span className="finance-kpi-foot">Выручка ÷ учтённые записи</span></article>
-          <article className="finance-kpi"><span className="finance-kpi-icon"><CalendarDays size={17} /></span><small>Пиковый день</small><strong>{report.peakDay ? formatDay(report.peakDay.day, month, year) : '—'}</strong><span className="finance-kpi-foot">{report.peakDay ? `${formatCurrency(report.peakDay.revenue)} · ${report.peakDay.bookings} записей` : 'Нет завершённых записей'}</span></article>
+          <article className="finance-kpi"><span className="finance-kpi-icon"><CalendarDays size={17} /></span><small>Пиковый день</small><strong>{report.peakDay ? formatDay(report.peakDay.day, month, year) : '—'}</strong><span className="finance-kpi-foot">{report.peakDay ? `${formatCurrency(report.peakDay.revenue)} · ${formatBookingCount(report.peakDay.bookings)}` : 'Нет завершённых записей'}</span></article>
         </>}
       </div>
 
@@ -301,15 +301,15 @@ export default function FinanceSection({ loadReport, loadExpenses, createExpense
           </section>
 
           <section className="finance-chart-panel finance-expense-list-panel">
-            <header><div><h3>Расходы месяца</h3><p>{expenses.length ? `${expenses.length} записей` : 'Список пуст'}</p></div></header>
+            <header><div><h3>Расходы месяца</h3><p>{expenses.length ? formatBookingCount(expenses.length) : 'Список пуст'}</p></div></header>
             {expenses.length ? <div className="finance-expense-table-wrap"><table className="finance-expense-table">
               <thead><tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th>Сумма</th><th><span className="sr-only">Удалить</span></th></tr></thead>
               <tbody>{expenses.map((expense) => (
                 <tr key={expense.id}>
-                  <td>{new Date(expense.date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'UTC' })}</td>
+                  <td className="finance-expense-date">{new Date(expense.date).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'UTC' })}</td>
                   <td><span className="finance-category-badge">{expense.category}</span></td>
-                  <td>{expense.description || '—'}</td>
-                  <td><strong>{formatCurrency(expense.amount)}</strong></td>
+                  <td className="finance-expense-comment">{expense.description || '—'}</td>
+                  <td className="finance-expense-amount"><strong>{formatCurrency(expense.amount)}</strong></td>
                   <td><button type="button" className="finance-expense-delete" onClick={() => removeExpense(expense.id)} aria-label={`Удалить расход ${expense.category} на ${formatCurrency(expense.amount)}`} title="Удалить расход"><Trash2 size={15} /></button></td>
                 </tr>
               ))}</tbody>
