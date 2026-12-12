@@ -7,3 +7,5 @@ dist/
 backend/uploads/
 deployments/*.caddy
 .vercel/
+.vercel
+.env*

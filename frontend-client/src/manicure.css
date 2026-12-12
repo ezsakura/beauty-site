@@ -235,7 +235,7 @@
   .manicure-name small { font-size: 8px; letter-spacing: 1px; }
   .manicure-header-phone { display: none; }
   .manicure-menu-toggle { width: 42px; height: 42px; display: grid; grid-column: 2; grid-row: 1; place-items: center; border: 1px solid #e8cecb; border-radius: 50%; color: var(--mn-plum); background: transparent; }
-  .manicure-nav { display: none; position: absolute; z-index: 21; top: 70px; right: 0; left: auto; width: min(82vw, 360px); max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; grid-column: auto; grid-row: auto; justify-content: stretch; gap: 0; padding: 15px 7% 22px; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 10px 18px rgba(58, 38, 45, .13); }
+  .manicure-nav { box-sizing: border-box; display: none; position: fixed; z-index: 21; top: 70px; right: 0; left: 0; width: 100vw; max-width: 100vw; max-height: calc(100dvh - 70px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; grid-column: auto; grid-row: auto; justify-content: stretch; gap: 0; padding: 15px 7% 22px; border-top: 1px solid var(--line); background: var(--paper); box-shadow: 0 10px 18px rgba(58, 38, 45, .13); }
   .manicure-nav.is-open { display: grid; }
   .manicure-header:has(.manicure-nav.is-open) .manicure-name { pointer-events: none; }
   .manicure-nav a { padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
@@ -290,6 +290,8 @@
   .mn-approved-reviews-grid { grid-template-columns: 1fr; gap: 12px; }
   .mn-contact { grid-template-columns: 1fr; gap: 35px; padding: 70px 7%; }
   .mn-booking-form { padding: 25px 21px; }
+  .mn-booking-form, .mn-booking-form > label { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+  .mn-booking-form input[type='date'] { box-sizing: border-box; display: block; width: 100%; max-width: 100%; min-width: 0; flex: 1 1 0; }
   .mn-footer { padding: 53px 6% 18px; }
   .mn-footer-top { display: grid; gap: 25px; }
   .mn-footer-top h2 { font-size: 40px; }

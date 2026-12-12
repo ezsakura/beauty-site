@@ -1,5 +1,26 @@
 # AGENTS.md
 
+## Mandatory Agent Rule
+
+{
+- Before every response or action in this repository, read this file and follow its current instructions. If it changes during the task, reread it before the next response.
+- These rules apply to all repository tasks, including discussion, code review, edits, and verification.
+}
+
+## Model Workflow
+
+{
+- For each substantive task, first delegate planning to `gpt-6-luna` at reasoning level `low`, acting as the orchestrator. It should review the request and this file, then define the plan, constraints, and completion criteria without doing the main implementation.
+- After planning, delegate execution to a separate `gpt-6-luna` agent at reasoning level `medium` by default. Use `high` or `max` for complex tasks; choose the highest level when errors would be costly or the task needs deep analysis.
+- The orchestrator coordinates the executor, checks the result against the request and this file, and prepares the final response. It rereads `AGENTS.md` before responding.
+- If the environment does not provide separate agents or the requested model/reasoning setting, state that limitation and complete the available parts. Never claim to have used an unavailable model.
+- The available model list currently identifies `gpt-6-luna`; do not treat `luna 6` as a separate available model unless the environment explicitly provides it.
+}
+
+## Token Efficiency
+
+- Minimize token usage: keep responses concise, avoid repeating known context, and inspect only files and command output relevant to the task.
+
 Multi-tenant landing-site platform for beauty salons: each client gets one Docker Compose project, PostgreSQL database, and `Site` row keyed by domain. Supported templates: `manicure`, `brows`.
 
 ## Repo layout
@@ -55,6 +76,21 @@ Frontends:
 - User-facing copy, validation errors, and docs are Russian. Keep new UI strings and errors in Russian.
 - CSP is configured twice: `helmet` in `backend/src/server.ts` and both `frontend-*/nginx.conf`. Adding external scripts, fonts, or frames requires updating both. Image URLs must be HTTPS or `/uploads/...` (`safeImageUrl`); uploads are ≤8 MB, jpg/png/webp/avif, checked by magic bytes. Trusted proxy hops are 1 in dev and 2 in production.
 - Production boot fails unless `JWT_SECRET` is ≥32 chars, `COOKIE_SECURE=true`, and `SETUP_TOKEN` is ≥32 chars. Telegram uses long polling (no webhook); MAX uses `MAX_WEBHOOK_SECRET` and optional `MAX_WEBHOOK_URL`.
+
+## Skills
+
+- When an installed skill is relevant to the task, read its `SKILL.md` before applying it and follow its instructions. Use the current available-skill catalog; skill availability and paths can differ by environment. Apply only relevant skills, not the whole catalog.
+- Common task mappings:
+  - Bug investigation: `diagnosing-bugs`.
+  - Code review: `code-review`; security review or threat analysis: `secure-code-review`, `threat-modeling`.
+  - Domain and data modeling: `domain-modeling`; test design or test-focused implementation: `tdd`.
+  - Frontend UI work: `design-taste-frontend`, `vercel-react-best-practices`.
+  - Supabase or PostgreSQL work: `supabase:supabase`, `supabase:supabase-postgres-best-practices`.
+  - Vercel project, deployment, environment, or deployment verification work: choose the matching `vercel:*` skill, such as `vercel:vercel-cli`, `vercel:deployments-cicd`, `vercel:env-vars`, or `vercel:verification`.
+
+## Existing cloud projects
+
+- The user already has a Vercel project and a Supabase project. Assume both exist; do not repeatedly ask or check whether they have been created. Inspect their actual configuration or account state only when a specific task requires it.
 
 ## Deployment
 
